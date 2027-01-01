@@ -280,6 +280,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
               /* ignore */
             }
             say('Everything Scope Spread kept in this browser is deleted');
+            window.scrollTo({ top: 0 });
           }}
           onTry={() => {
             setView('work');
@@ -356,7 +357,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
         <span>Nothing you paste leaves this browser: no account, no server, no AI.</span>
         <span>
           Hour ranges are estimates, not measured hours. Set your own pace, rate and hours.{' '}
-          <button className="link" onClick={() => { setView('how'); window.scrollTo({ top: 0 }); }}>
+          <button className="link" onClick={() => { setView('how'); window.setTimeout(() => document.getElementById('your-data')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>
             Your data
           </button>
         </span>
