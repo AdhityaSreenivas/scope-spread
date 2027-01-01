@@ -94,7 +94,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
   const [briefEdits, setBriefEdits] = useState<Record<string, string>>(initial.briefEdits);
   const [assumed, setAssumed] = useState<Record<string, string>>(initial.assumed);
   const [step, setStep] = useState<Step>('read');
-  const [view, setView] = useState<'work' | 'how'>('work');
+  const [view, setView] = useState<'work' | 'how' | 'home'>('work');
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState('');
   const timer = useRef<number | undefined>(undefined);
@@ -193,7 +193,15 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
   return (
     <div className="app">
       <header className="top">
-        <button className="brand" onClick={() => setView('work')} aria-label="Scope Spread home">
+        <button
+          className="brand"
+          onClick={() => {
+            setEditing(false);
+            setView(r ? 'home' : 'work');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          aria-label="Scope Spread home"
+        >
           <Logo />
           <span className="wm">
             <strong>Scope Spread</strong>
@@ -240,6 +248,20 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
             check(SAMPLES[0].text);
           }}
         />
+      ) : view === 'home' && r ? (
+        <>
+          <div className="banner saved-banner">
+            <div>
+              <strong>Your {r.type.label.toLowerCase()} request is saved.</strong> Pick up where you left off, or check a new message below.
+            </div>
+            <div className="row">
+              <button className="btn primary" onClick={() => setView('work')}>
+                Back to your request
+              </button>
+            </div>
+          </div>
+          <Landing input={input} setInput={setInput} onCheck={check} editing={false} onCancel={() => setView('work')} />
+        </>
       ) : !r || editing ? (
         <Landing input={input} setInput={setInput} onCheck={check} editing={editing} onCancel={() => setEditing(false)} />
       ) : (

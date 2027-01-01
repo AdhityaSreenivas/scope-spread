@@ -753,3 +753,4 @@ footer { background: var(--night); color: #b9b1d6; padding: 26px 24px; }
 @media print { .sw-hero, .story, .track-sec, .sw-yellow, .sw-end { display: none !important; } }
 .aurora .b1 { background: #7b3cff; } .aurora .b2 { background: #ff3d8b; opacity: .3; } .aurora .b3 { background: #00d6c0; opacity: .35; }
 .client-card { background: #fff; }
+.saved-banner { margin: 16px clamp(16px, 4vw, 40px) 0; position: relative; z-index: 3; }
