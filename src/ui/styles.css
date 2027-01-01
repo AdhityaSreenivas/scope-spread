@@ -649,7 +649,8 @@ textarea:focus { border-color: var(--violet); box-shadow: 0 0 0 5px rgba(123,60,
 
 .sw-end { background: var(--night); color: #fff; text-align: center; padding: 120px 40px 120px; }
 .sw-end .sw-h { margin-bottom: 36px; }
-.sw-end .lime, .sw-h .lime { color: var(--lime); }
+.sw-h .lime { color: var(--lime); }
+.sw-end .btn.lime { color: var(--night); }
 
 @media (max-width: 900px) {
   .top { padding: 12px 18px; }
