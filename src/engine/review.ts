@@ -8,7 +8,7 @@ import { Pointer, ResolvedQuote, Sentence, formatPointer, pointerForSpan, resolv
 import { VagueHit, findVague } from './vague';
 
 export type Label = 'Confirmed' | 'Unclear' | 'Missing';
-export type Source = 'request' | 'client-told-me' | 'effort-table';
+export type Source = 'request' | 'client-told-me' | 'client-answered' | 'effort-table';
 
 export interface Point {
   dimId: string;
@@ -27,6 +27,7 @@ export interface Override {
   label: Label;
   readingKey?: string;
   note?: string;
+  via?: 'link'; // the client answered through the question link
 }
 
 export interface Review {
@@ -117,7 +118,7 @@ export function review(request: string, type: ProjectType, overrides: Record<str
       return {
         ...auto,
         label: 'Confirmed',
-        source: fromRequest ? 'request' : 'client-told-me',
+        source: o.via === 'link' ? 'client-answered' : fromRequest ? 'request' : 'client-told-me',
         reading,
         note: o.note,
         hours: { min: reading.min, max: reading.max },
@@ -190,4 +191,72 @@ export function rupeeRange(spread: { min: number; max: number }, rate: number): 
   if (!Number.isFinite(rate) || rate <= 0) return null;
   const fmt = (n: number) => `₹${Math.round(n * rate).toLocaleString('en-IN')}`;
   return { min: fmt(spread.min), max: fmt(spread.max) };
+}
+
+/** Hours at the user's own pace (improvement 3): 0.75 faster, 1 typical, 1.25 slower. */
+export function atPace(hours: number, pace: number): number {
+  return Math.round(hours * (Number.isFinite(pace) && pace > 0 ? pace : 1));
+}
+
+/**
+ * "Try an answer": the spread if the client picked these readings.
+ * A simulation only. It never changes labels, and the brief never reads it.
+ */
+export function whatIfSpread(r: Review, assumed: Record<string, string>): { min: number; max: number; count: number } {
+  let min = r.spread.base;
+  let max = r.spread.base;
+  let count = 0;
+  for (const p of r.points) {
+    if (p.dimension.kind !== 'hours') continue;
+    const key = p.label !== 'Confirmed' ? assumed[p.dimId] : undefined;
+    const reading = key ? p.dimension.readings.find((x) => x.key === key) : undefined;
+    if (reading) {
+      count++;
+      min += reading.min;
+      max += reading.max;
+    } else {
+      min += p.hours.min;
+      max += p.hours.max;
+    }
+  }
+  return { min, max, count };
+}
+
+/** How far the spread narrows if the client answers the top n questions (their widest gaps). */
+export function narrowedBy(r: Review, n: number): number {
+  return r.questions.slice(0, n).reduce((a, q) => a + q.hoursRemoved, 0);
+}
+
+export interface Package {
+  name: 'Basic' | 'Standard' | 'Complete';
+  items: Array<{ label: string; choice: string; fixed: boolean }>;
+  hours: { min: number; max: number };
+}
+
+/**
+ * Three packages built from the effort table: the lightest, middle and fullest reading of every open decision.
+ * Settled decisions are the same in all three. The client picks the scope instead of the freelancer guessing.
+ */
+export function packages(r: Review): Package[] {
+  const names: Package['name'][] = ['Basic', 'Standard', 'Complete'];
+  return names.map((name, tier) => {
+    const items: Package['items'] = [];
+    let min = r.spread.base;
+    let max = r.spread.base;
+    for (const p of r.points) {
+      if (p.dimension.kind !== 'hours') continue;
+      if (p.label === 'Confirmed' && p.reading) {
+        items.push({ label: p.dimension.briefField, choice: p.reading.label, fixed: true });
+        min += p.reading.min;
+        max += p.reading.max;
+        continue;
+      }
+      const sorted = [...p.dimension.readings].sort((a, b) => a.max - b.max || a.min - b.min);
+      const pick = tier === 0 ? sorted[0] : tier === 2 ? sorted[sorted.length - 1] : sorted[Math.floor((sorted.length - 1) / 2)];
+      items.push({ label: p.dimension.briefField, choice: pick.label, fixed: false });
+      min += pick.min;
+      max += pick.max;
+    }
+    return { name, items, hours: { min, max } };
+  });
 }

@@ -1,78 +1,146 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PROJECT_TYPES, detectType, getType } from '../engine/effortTables';
-import { Label, Override, Point, review, rupeeRange } from '../engine/review';
+import { Label, Override, Point, Review, atPace, narrowedBy, packages, review, whatIfSpread } from '../engine/review';
 import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
-import { formatPointer } from '../engine/segment';
+import { AnswerPayload, AskPayload, decodeAnswers, decodeAsk, encodeAnswers, encodeAsk } from '../engine/link';
 import { SAMPLES } from '../samples';
 
-type Tab = 'review' | 'brief' | 'questions' | 'how';
-const STORE_KEY = 'scope-spread:draft:v1';
+type Step = 'read' | 'ask' | 'packages' | 'brief';
+const STORE_KEY = 'scope-spread:draft:v2';
+const PREFS_KEY = 'scope-spread:prefs:v1';
 const MAX_CHARS = 8000;
+
+// Plain words for the three labels. The engine keeps its own names; people see these.
+const WORDS: Record<Label, { name: string; long: string; cls: string }> = {
+  Confirmed: { name: 'Clear', long: 'Clear: you can build on these', cls: 'c' },
+  Unclear: { name: 'Vague', long: 'Vague: mentioned, but it could mean different things', cls: 'u' },
+  Missing: { name: 'Not mentioned', long: 'Not mentioned: but it changes the price', cls: 'm' },
+};
 
 interface Draft {
   request: string;
   typeId: string | null;
   overrides: Record<string, Override>;
   briefEdits: Record<string, string>;
+  assumed: Record<string, string>;
+}
+interface Prefs {
+  rate: string;
+  pace: number;
+  from: string;
 }
 
-function loadDraft(): Draft {
+function load<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return { briefEdits: {}, ...JSON.parse(raw) } as Draft;
+    const raw = localStorage.getItem(key);
+    if (raw) return { ...fallback, ...JSON.parse(raw) };
   } catch {
-    /* ignore */
+    /* storage blocked: start fresh */
   }
-  return { request: '', typeId: null, overrides: {}, briefEdits: {} };
+  return fallback;
 }
+function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or blocked: the app still works */
+  }
+}
+const EMPTY: Draft = { request: '', typeId: null, overrides: {}, briefEdits: {}, assumed: {} };
 
-function copy(text: string, done: (msg: string) => void) {
-  navigator.clipboard?.writeText(text).then(
-    () => done('Copied'),
-    () => done('Copy failed: select and copy by hand'),
-  );
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const wa = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+function readHash(): { ask?: AskPayload; answers?: AnswerPayload } {
+  const h = window.location.hash;
+  if (h.startsWith('#ask=')) return { ask: decodeAsk(h.slice(5)) ?? undefined };
+  if (h.startsWith('#answers=')) return { answers: decodeAnswers(h.slice(9)) ?? undefined };
+  return {};
 }
 
 export default function App() {
-  const initial = useMemo(loadDraft, []);
+  const [hash, setHash] = useState(readHash);
+  useEffect(() => {
+    const on = () => setHash(readHash());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  if (window.location.hash.startsWith('#ask=')) return <ClientPage payload={hash.ask ?? null} />;
+  return (
+    <Freelancer
+      incoming={hash.answers ?? null}
+      clearIncoming={() => {
+        history.replaceState(null, '', window.location.pathname);
+        setHash({});
+      }}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The freelancer's workspace                                          */
+/* ------------------------------------------------------------------ */
+
+function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | null; clearIncoming: () => void }) {
+  const initial = useMemo(() => load<Draft>(STORE_KEY, EMPTY), []);
+  const [prefs, setPrefs] = useState<Prefs>(() => load<Prefs>(PREFS_KEY, { rate: '', pace: 1, from: '' }));
   const [input, setInput] = useState(initial.request);
   const [request, setRequest] = useState(initial.request);
   const [typeId, setTypeId] = useState<string | null>(initial.typeId);
   const [overrides, setOverrides] = useState<Record<string, Override>>(initial.overrides);
   const [briefEdits, setBriefEdits] = useState<Record<string, string>>(initial.briefEdits);
-  const [tab, setTab] = useState<Tab>('review');
-  const [focus, setFocus] = useState<string | null>(null);
+  const [assumed, setAssumed] = useState<Record<string, string>>(initial.assumed);
+  const [step, setStep] = useState<Step>('read');
+  const [view, setView] = useState<'work' | 'how'>('work');
+  const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState('');
-  const toastTimer = useRef<number | undefined>(undefined);
+  const timer = useRef<number | undefined>(undefined);
 
   const type = useMemo(() => (typeId ? getType(typeId) : detectType(request)), [typeId, request]);
   const r = useMemo(() => (request.trim() ? review(request, type, overrides) : null), [request, type, overrides]);
+  const rate = Number(prefs.rate);
 
-  useEffect(() => {
-    const d: Draft = { request, typeId, overrides, briefEdits };
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(d));
-    } catch {
-      /* storage full or blocked: the app still works */
-    }
-  }, [request, typeId, overrides, briefEdits]);
+  useEffect(() => save(STORE_KEY, { request, typeId, overrides, briefEdits, assumed }), [request, typeId, overrides, briefEdits, assumed]);
+  useEffect(() => save(PREFS_KEY, prefs), [prefs]);
 
   function say(msg: string) {
     setToast(msg);
-    window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 2200);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setToast(''), 2400);
   }
-
-  function runReview(text = input) {
+  function copy(text: string, what = 'Copied') {
+    navigator.clipboard?.writeText(text).then(
+      () => say(what),
+      () => say('Copy did not work here. Select the text and copy it by hand.'),
+    );
+  }
+  function check(text = input) {
     const t = text.slice(0, MAX_CHARS);
+    setInput(t);
     setRequest(t);
     setOverrides({});
     setBriefEdits({});
+    setAssumed({});
     setTypeId(null);
-    setFocus(null);
-    setTab('review');
+    setStep('read');
+    setView('work');
+    setEditing(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-
+  function startOver() {
+    setInput('');
+    setRequest('');
+    setOverrides({});
+    setBriefEdits({});
+    setAssumed({});
+    setTypeId(null);
+    setView('work');
+    try {
+      localStorage.removeItem(STORE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
   function setOverride(dimId: string, o: Override | null) {
     setOverrides((prev) => {
       const next = { ...prev };
@@ -80,143 +148,146 @@ export default function App() {
       else delete next[dimId];
       return next;
     });
+    setAssumed((prev) => {
+      const next = { ...prev };
+      delete next[dimId];
+      return next;
+    });
   }
-
-  function clearAll() {
-    setInput('');
-    setRequest('');
-    setOverrides({});
-    setBriefEdits({});
-    setTypeId(null);
-    localStorage.removeItem(STORE_KEY);
-    say('Cleared from this browser');
+  function toggleAssume(dimId: string, key: string) {
+    setAssumed((prev) => {
+      const next = { ...prev };
+      if (next[dimId] === key) delete next[dimId];
+      else next[dimId] = key;
+      return next;
+    });
   }
-
-  const counts = r
-    ? (['Confirmed', 'Unclear', 'Missing'] as Label[]).map((l) => [l, r.points.filter((p) => p.label === l).length] as const)
-    : [];
+  function applyIncoming() {
+    if (!incoming || !r) return;
+    const next = { ...overrides };
+    let n = 0;
+    for (const p of r.points) {
+      const a = incoming.answers[p.dimId];
+      if (!a) continue;
+      if (a.key && p.dimension.readings.some((x) => x.key === a.key)) {
+        next[p.dimId] = { label: 'Confirmed', readingKey: a.key, note: a.text ? `client wrote: ${a.text}` : undefined, via: 'link' };
+        n++;
+      } else if (a.text && p.dimension.kind !== 'hours') {
+        next[p.dimId] = { label: 'Confirmed', readingKey: p.dimension.readings[0].key, note: a.text, via: 'link' };
+        n++;
+      } else if (a.text) {
+        // A free answer to a multiple-choice question stays vague: the freelancer reads it and decides.
+        next[p.dimId] = { label: 'Unclear', note: `Client wrote: “${a.text}”` };
+      }
+    }
+    setOverrides(next);
+    setAssumed({});
+    clearIncoming();
+    setStep('read');
+    say(`${n} answer${n === 1 ? '' : 's'} from your client filled in`);
+  }
 
   return (
     <div className="app">
       <header className="top">
-        <div>
-          <h1>Scope Spread</h1>
-          <p className="tag">See how wide a client request really is before you quote.</p>
-        </div>
-        <nav className="tabs" aria-label="Views">
-          {(
-            [
-              ['review', 'Review'],
-              ['brief', 'Brief and checklist'],
-              ['questions', `Questions${r ? ` (${r.questions.length})` : ''}`],
-              ['how', 'How it works'],
-            ] as Array<[Tab, string]>
-          ).map(([k, l]) => (
-            <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)} aria-current={tab === k}>
-              {l}
+        <button className="brand" onClick={() => setView('work')} aria-label="Scope Spread home">
+          <Logo />
+          <span>
+            <strong>Scope Spread</strong>
+            <em>Know how big the job is before you quote</em>
+          </span>
+        </button>
+        <nav className="topnav">
+          <button className={view === 'how' ? 'on' : ''} onClick={() => setView(view === 'how' ? 'work' : 'how')}>
+            How it works
+          </button>
+          {r && (
+            <button onClick={startOver} title="Clears this request from this browser">
+              New request
             </button>
-          ))}
+          )}
         </nav>
       </header>
 
-      <main className="grid">
-        <section className="left" aria-label="Client request">
-          <label htmlFor="req" className="h2">
-            1. Paste one client request
-          </label>
-          <textarea
-            id="req"
-            value={input}
-            maxLength={MAX_CHARS}
-            placeholder="Paste the message from chat, email or your call notes…"
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') runReview();
-            }}
-          />
+      {incoming && (
+        <div className="banner">
+          <div>
+            <strong>Your client sent their answers.</strong>{' '}
+            {r && r.type.id === incoming.type
+              ? `They answered ${Object.keys(incoming.answers).length} questions about this ${r.type.label.toLowerCase()} request.`
+              : 'Open the request you sent the questions for, in this browser, then apply them.'}
+          </div>
           <div className="row">
-            <button className="primary" onClick={() => runReview()} disabled={!input.trim()}>
-              Review request
-            </button>
-            <span className="muted">{input.length}/{MAX_CHARS}</span>
-            <button className="link" onClick={clearAll}>
-              Clear
+            {r && r.type.id === incoming.type && (
+              <button className="btn primary" onClick={applyIncoming}>
+                Fill in their answers
+              </button>
+            )}
+            <button className="btn ghost" onClick={clearIncoming}>
+              Not now
             </button>
           </div>
-          <p className="muted small">Try a sample:</p>
-          <div className="samples">
-            {SAMPLES.map((s) => (
-              <button
-                key={s.title}
-                onClick={() => {
-                  setInput(s.text);
-                  runReview(s.text);
-                }}
-              >
-                {s.title}
+        </div>
+      )}
+
+      {view === 'how' ? (
+        <HowItWorks
+          onTry={() => {
+            setView('work');
+            check(SAMPLES[0].text);
+          }}
+        />
+      ) : !r || editing ? (
+        <Landing input={input} setInput={setInput} onCheck={check} editing={editing} onCancel={() => setEditing(false)} />
+      ) : (
+        <main className="work">
+          <Summary r={r} assumed={assumed} prefs={prefs} setPrefs={setPrefs} rate={rate} onAsk={() => setStep('ask')} clearAssumed={() => setAssumed({})} />
+          <nav className="steps" aria-label="Steps">
+            {(
+              [
+                ['read', '1', 'What they asked for', 'Clear, vague or not mentioned'],
+                ['ask', '2', 'Ask the client', `${Math.min(7, r.questions.length)} questions, costliest first`],
+                ['packages', '3', 'Quote 3 packages', 'Let the client pick the scope'],
+                ['brief', '4', 'Brief to share', 'Only what is agreed'],
+              ] as Array<[Step, string, string, string]>
+            ).map(([k, n, t, sub]) => (
+              <button key={k} className={step === k ? 'on' : ''} onClick={() => setStep(k)} aria-current={step === k}>
+                <span className="n">{n}</span>
+                <span>
+                  <b>{t}</b>
+                  <small>{sub}</small>
+                </span>
               </button>
             ))}
-          </div>
-          <p className="muted small privacy">
-            Nothing leaves this browser. Reviews run on this page, and your draft is saved only in this browser until you
-            press Clear. Remove phone numbers and emails before pasting if you share this screen.
-          </p>
+          </nav>
+          {step === 'read' && (
+            <ReadStep
+              r={r}
+              request={request}
+              typeId={typeId}
+              setType={(id) => {
+                setTypeId(id);
+                setOverrides({});
+                setAssumed({});
+              }}
+              onEdit={() => setEditing(true)}
+              overrides={overrides}
+              setOverride={setOverride}
+              assumed={assumed}
+              toggleAssume={toggleAssume}
+              pace={prefs.pace}
+            />
+          )}
+          {step === 'ask' && <AskStep r={r} prefs={prefs} setPrefs={setPrefs} copy={copy} />}
+          {step === 'packages' && <PackagesStep r={r} rate={rate} pace={prefs.pace} copy={copy} setPrefs={setPrefs} prefs={prefs} />}
+          {step === 'brief' && <BriefStep r={r} edits={briefEdits} setEdits={setBriefEdits} copy={copy} pace={prefs.pace} />}
+        </main>
+      )}
 
-          {r && (
-            <>
-              <div className="typebox">
-                <label htmlFor="ptype">Project type</label>
-                <select id="ptype" value={type.id} onChange={(e) => { setTypeId(e.target.value); setOverrides({}); }}>
-                  {PROJECT_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="muted small">{typeId ? 'chosen by you' : 'detected, change if wrong'}</span>
-              </div>
-              <h2 className="h2">Request, exactly as pasted</h2>
-              <Highlighted request={request} points={r.points} vague={r.vague} focus={focus} />
-              <p className="legend small">
-                <span className="mark c">Confirmed</span> <span className="mark u">Unclear</span>{' '}
-                <span className="vg">vague word</span>
-              </p>
-              {r.needsCheck.length > 0 && (
-                <details className="check">
-                  <summary>Read these yourself ({r.needsCheck.length})</summary>
-                  <p className="small muted">No rule quoted these sentences. They may hold details worth a question.</p>
-                  <ul>
-                    {r.needsCheck.map((s) => (
-                      <li key={s}>{s}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
-        </section>
-
-        <section className="right" aria-live="polite">
-          {!r && tab !== 'how' && (
-            <div className="empty">
-              <h2>2. Review it here</h2>
-              <p>
-                Every point gets a label (Confirmed, Unclear or Missing), the exact phrase it came from, and, for every gap,
-                the possible readings with an hour range.
-              </p>
-              <p className="muted">Paste a request on the left, or tap a sample.</p>
-            </div>
-          )}
-          {r && tab === 'review' && (
-            <ReviewView r={r} counts={counts} focus={focus} setFocus={setFocus} setOverride={setOverride} overrides={overrides} />
-          )}
-          {r && tab === 'brief' && <BriefView r={r} edits={briefEdits} setEdits={setBriefEdits} say={say} />}
-          {r && tab === 'questions' && <QuestionsView r={r} say={say} />}
-          {tab === 'how' && <HowView />}
-        </section>
-      </main>
       <footer>
-        Hour ranges are our starting estimates for a solo freelancer, not a quote. Built by team OnePeace for CodeAtScale 2026, final round.
+        <span>Nothing you paste leaves this browser: no account, no server, no AI.</span>
+        <span>Hour ranges are starting estimates for one freelancer. Set your own pace and rate.</span>
+        <span>Built by team OnePeace for CodeAtScale 2026.</span>
       </footer>
       {toast && (
         <div className="toast" role="status">
@@ -227,11 +298,338 @@ export default function App() {
   );
 }
 
-function Highlighted({ request, points, vague, focus }: { request: string; points: Point[]; vague: ReturnType<typeof review>['vague']; focus: string | null }) {
-  // Build non-overlapping spans: quotes first (by start), vague words inside are underlined.
-  const spans = points
-    .filter((p) => p.quote && p.source !== 'client-told-me')
-    .map((p) => ({ start: p.quote!.start, end: p.quote!.end, cls: p.label === 'Confirmed' ? 'c' : 'u', id: p.dimId }))
+function Logo() {
+  return (
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <rect width="34" height="34" rx="9" fill="#fff" fillOpacity=".12" />
+      <rect x="6" y="15" width="22" height="4" rx="2" fill="#fff" fillOpacity=".35" />
+      <rect x="11" y="15" width="12" height="4" rx="2" fill="#ffb547" />
+      <rect x="10" y="10" width="2" height="14" rx="1" fill="#fff" />
+      <rect x="22" y="10" width="2" height="14" rx="1" fill="#fff" />
+    </svg>
+  );
+}
+
+/* ---------------- Landing ---------------- */
+
+function Landing({
+  input,
+  setInput,
+  onCheck,
+  editing,
+  onCancel,
+}: {
+  input: string;
+  setInput: (s: string) => void;
+  onCheck: (t?: string) => void;
+  editing: boolean;
+  onCancel: () => void;
+}) {
+  return (
+    <main className="landing">
+      {!editing && (
+        <section className="hero">
+          <h1>
+            “Just a simple website” can be <span className="hl">4 hours</span> of work, or <span className="hl">40</span>.
+          </h1>
+          <p className="lead">
+            Paste the message a client sent you. Scope Spread shows what they actually asked for, what they left out, how many hours the job could really
+            take, and exactly what to ask before you send a price.
+          </p>
+        </section>
+      )}
+      <section className="paste card">
+        <label htmlFor="req" className="paste-label">
+          {editing ? 'Edit the client’s message' : 'Paste your client’s message'}
+        </label>
+        <textarea
+          id="req"
+          value={input}
+          maxLength={MAX_CHARS}
+          autoFocus={editing}
+          placeholder="For example: “Hi, I need a website for my bakery, something modern. Can it be ready soon? Budget is flexible.”"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && input.trim()) onCheck();
+          }}
+        />
+        <div className="row between">
+          <div className="row">
+            <button className="btn primary big" onClick={() => onCheck()} disabled={!input.trim()}>
+              Check this message
+            </button>
+            {editing && (
+              <button className="btn ghost" onClick={onCancel}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <span className="muted small">{input.length.toLocaleString('en-IN')} / 8,000 characters</span>
+        </div>
+        {!editing && (
+          <>
+            <p className="muted small try">No message handy? Try an example:</p>
+            <div className="samples">
+              {SAMPLES.map((s) => (
+                <button key={s.title} onClick={() => onCheck(s.text)}>
+                  {s.title}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <p className="privacy small">Private by design: the check runs inside your browser. Nothing is uploaded or saved anywhere else.</p>
+      </section>
+      {!editing && (
+        <section className="three">
+          <div className="card">
+            <span className="big-n">1</span>
+            <h3>See what’s really asked</h3>
+            <p>
+              Every point in the message is sorted into <b className="tc">clear</b>, <b className="tu">vague</b> or <b className="tm">not mentioned</b>,
+              with the client’s own words as proof.
+            </p>
+          </div>
+          <div className="card">
+            <span className="big-n">2</span>
+            <h3>See the hidden work</h3>
+            <p>Each gap comes with the ways it could go and the hours each way takes, so you see the real range before you commit to a price.</p>
+          </div>
+          <div className="card">
+            <span className="big-n">3</span>
+            <h3>Ask, then quote</h3>
+            <p>Send a question link your client answers with taps, or offer three ready-made packages so the client picks the scope.</p>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}
+
+/* ---------------- Summary band ---------------- */
+
+function Summary({
+  r,
+  assumed,
+  prefs,
+  setPrefs,
+  rate,
+  onAsk,
+  clearAssumed,
+}: {
+  r: Review;
+  assumed: Record<string, string>;
+  prefs: Prefs;
+  setPrefs: (p: Prefs) => void;
+  rate: number;
+  onAsk: () => void;
+  clearAssumed: () => void;
+}) {
+  const pace = prefs.pace;
+  const min = atPace(r.spread.min, pace);
+  const max = atPace(r.spread.max, pace);
+  const w = whatIfSpread(r, assumed);
+  const wMin = atPace(w.min, pace);
+  const wMax = atPace(w.max, pace);
+  const scale = Math.max(40, Math.ceil(max / 20) * 20);
+  const open = r.points.filter((p) => p.label !== 'Confirmed').length;
+  const top = Math.min(3, r.questions.filter((q) => q.hoursRemoved > 0).length);
+  const cut = atPace(narrowedBy(r, top), pace);
+  const ratio = min > 0 ? max / min : 0;
+  return (
+    <section className="summary card">
+      <div className="sum-main">
+        <p className="eyebrow">
+          {r.type.label} request · {open === 0 ? 'everything that changes the price is settled' : `${open} things still open`}
+        </p>
+        <h2>
+          This job could take <span className="range">{min}–{max} hours</span>
+        </h2>
+        <div className="money">
+          <p>
+            {rate > 0 ? (
+              <>
+                That’s <b>{inr(min * rate)} to {inr(max * rate)}</b> at {inr(rate)} an hour.
+              </>
+            ) : (
+              <>Add your hourly rate to see this in rupees.</>
+            )}
+          </p>
+          <span className="rate-in">
+            <label>
+              Your rate ₹
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                placeholder="500"
+                value={prefs.rate}
+                onChange={(e) => setPrefs({ ...prefs, rate: e.target.value.replace(/[^0-9]/g, '').slice(0, 6) })}
+                aria-label="Your hourly rate in rupees"
+              />
+              /hr
+            </label>
+            <label>
+              Your pace
+              <select value={pace} onChange={(e) => setPrefs({ ...prefs, pace: Number(e.target.value) })} aria-label="Your pace">
+                <option value={0.75}>Faster than most</option>
+                <option value={1}>Typical</option>
+                <option value={1.25}>More careful</option>
+              </select>
+            </label>
+          </span>
+        </div>
+        <div className="meter" aria-hidden="true">
+          <div className="meter-range" style={{ left: `${(min / scale) * 100}%`, width: `${Math.max(1, ((max - min) / scale) * 100)}%` }} />
+          {w.count > 0 && <div className="meter-what" style={{ left: `${(wMin / scale) * 100}%`, width: `${Math.max(1, ((wMax - wMin) / scale) * 100)}%` }} />}
+        </div>
+        <div className="ticks small muted">
+          <span>0 h</span>
+          <span>{scale} h</span>
+        </div>
+        {w.count > 0 && (
+          <p className="whatif">
+            <span className="dot" /> If the client picks your {w.count} tried answer{w.count > 1 ? 's' : ''}: <b>{wMin}–{wMax} hours</b>
+            {rate > 0 && (
+              <>
+                {' '}
+                ({inr(wMin * rate)} to {inr(wMax * rate)})
+              </>
+            )}
+            .{' '}
+            <button className="link" onClick={clearAssumed}>
+              Clear tries
+            </button>
+          </p>
+        )}
+      </div>
+      <div className="sum-side">
+        <div className="fact">
+          <span className="fact-n">{ratio >= 1.05 ? `${ratio.toFixed(1)}×` : '1×'}</span>
+          <span>{ratio >= 1.05 ? <>between the smallest and biggest version of this job. Quoting now is a guess.</> : <>The range is tight enough to quote.</>}</span>
+        </div>
+        {r.driver && (
+          <div className="fact">
+            <span className="fact-n">{atPace(r.driver.hours.max - r.driver.hours.min, pace)} h</span>
+            <span>
+              hang on one question: <b>{r.driver.dimension.label.toLowerCase()}</b>.
+            </span>
+          </div>
+        )}
+        {top > 0 && (
+          <button className="fact cta" onClick={onAsk}>
+            <span className="fact-n">−{cut} h</span>
+            <span>
+              if the client answers your top {top} question{top > 1 ? 's' : ''}. <u>Ask them now →</u>
+            </span>
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- Step 1: read ---------------- */
+
+function ReadStep({
+  r,
+  request,
+  typeId,
+  setType,
+  onEdit,
+  overrides,
+  setOverride,
+  assumed,
+  toggleAssume,
+  pace,
+}: {
+  r: Review;
+  request: string;
+  typeId: string | null;
+  setType: (id: string) => void;
+  onEdit: () => void;
+  overrides: Record<string, Override>;
+  setOverride: (id: string, o: Override | null) => void;
+  assumed: Record<string, string>;
+  toggleAssume: (dimId: string, key: string) => void;
+  pace: number;
+}) {
+  const [focus, setFocus] = useState<string | null>(null);
+  return (
+    <div className="read">
+      <section className="msg card">
+        <div className="row between">
+          <h3>The client’s message</h3>
+          <button className="link" onClick={onEdit}>
+            Edit
+          </button>
+        </div>
+        <Highlighted request={request} r={r} focus={focus} setFocus={setFocus} />
+        <p className="legend small">
+          <span className="mark c">clear</span> <span className="mark u">vague</span> <span className="vg">vague word</span> · tap a highlight to jump to it
+        </p>
+        <label className="ptype small">
+          This looks like {r.type.id === 'store' ? 'an' : 'a'}{' '}
+          <select value={r.type.id} onChange={(e) => setType(e.target.value)}>
+            {PROJECT_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label.toLowerCase()}
+              </option>
+            ))}
+          </select>{' '}
+          request{typeId ? '.' : '. Change it if that’s wrong.'}
+        </label>
+        {r.needsCheck.length > 0 && (
+          <details className="check">
+            <summary>
+              {r.needsCheck.length} sentence{r.needsCheck.length > 1 ? 's' : ''} to read yourself
+            </summary>
+            <p className="small muted">Scope Spread found nothing price-related here. Give them a quick look in case they hide a detail.</p>
+            <ul>
+              {r.needsCheck.map((s) => (
+                <li key={s}>{s.replace(/^s\d+: /, '')}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+      <section className="points">
+        <div className="tip small">
+          <b>How to use this:</b> for anything vague or not mentioned, tap a likely answer to <i>try</i> it and watch the range above change. When the
+          client actually tells you, press <i>Client confirmed</i>. Only confirmed answers go into the brief.
+        </div>
+        {(['Unclear', 'Missing', 'Confirmed'] as Label[]).map((label) => {
+          const list = r.points.filter((p) => p.label === label);
+          if (!list.length) return null;
+          return (
+            <div key={label} className="group">
+              <h3 className={`gh ${WORDS[label].cls}`}>
+                <span className="count">{list.length}</span> {WORDS[label].long}
+              </h3>
+              {list.map((p) => (
+                <PointCard
+                  key={p.dimId}
+                  p={p}
+                  focused={focus === p.dimId}
+                  override={overrides[p.dimId]}
+                  setOverride={(o) => setOverride(p.dimId, o)}
+                  assumedKey={assumed[p.dimId]}
+                  toggleAssume={(k) => toggleAssume(p.dimId, k)}
+                  pace={pace}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function Highlighted({ request, r, focus, setFocus }: { request: string; r: Review; focus: string | null; setFocus: (id: string) => void }) {
+  const spans = r.points
+    .filter((p) => p.quote && p.source === 'request')
+    .map((p) => ({ start: p.quote!.start, end: p.quote!.end, cls: WORDS[p.label].cls, id: p.dimId, label: p.dimension.label }))
     .sort((a, b) => a.start - b.start || b.end - a.end);
   const flat: typeof spans = [];
   for (const s of spans) {
@@ -239,8 +637,7 @@ function Highlighted({ request, points, vague, focus }: { request: string; point
     if (last && s.start < last.end) continue;
     flat.push(s);
   }
-  const out: React.ReactNode[] = [];
-  let i = 0;
+  const vague = r.vague;
   const renderText = (from: number, to: number, key: string) => {
     const parts: React.ReactNode[] = [];
     let j = from;
@@ -256,10 +653,27 @@ function Highlighted({ request, points, vague, focus }: { request: string; point
     if (j < to) parts.push(request.slice(j, to));
     return parts;
   };
+  const out: React.ReactNode[] = [];
+  let i = 0;
   flat.forEach((s, k) => {
     if (s.start > i) out.push(<span key={`t${k}`}>{renderText(i, s.start, `t${k}`)}</span>);
     out.push(
-      <mark key={`m${k}`} className={`mark ${s.cls} ${focus === s.id ? 'focus' : ''}`} data-dim={s.id}>
+      <mark
+        key={`m${k}`}
+        className={`mark ${s.cls} ${focus === s.id ? 'focus' : ''}`}
+        title={s.label}
+        tabIndex={0}
+        onClick={() => {
+          setFocus(s.id);
+          document.getElementById(`pt-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            setFocus(s.id);
+            document.getElementById(`pt-${s.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }}
+      >
         {renderText(s.start, s.end, `m${k}`)}
       </mark>,
     );
@@ -269,177 +683,104 @@ function Highlighted({ request, points, vague, focus }: { request: string; point
   return <div className="request">{out}</div>;
 }
 
-function ReviewView({
-  r,
-  counts,
-  focus,
-  setFocus,
-  setOverride,
-  overrides,
-}: {
-  r: ReturnType<typeof review>;
-  counts: ReadonlyArray<readonly [Label, number]>;
-  focus: string | null;
-  setFocus: (id: string | null) => void;
-  setOverride: (id: string, o: Override | null) => void;
-  overrides: Record<string, Override>;
-}) {
-  const scale = Math.max(200, Math.ceil(r.spread.max / 50) * 50);
-  const hourRows = r.points.filter((p) => p.dimension.kind === 'hours');
-  return (
-    <div>
-      <div className="spread">
-        <div className="spread-head">
-          <span className="muted small">Scope spread (estimate, not a quote)</span>
-          <strong className="big">
-            {r.spread.min} to {r.spread.max} hours
-          </strong>
-        </div>
-        <div className="bar" aria-hidden>
-          <div className="fill" style={{ left: `${(r.spread.min / scale) * 100}%`, width: `${((r.spread.max - r.spread.min) / scale) * 100}%` }} />
-        </div>
-        <div className="scale small muted">
-          <span>0 h</span>
-          <span>{scale} h</span>
-        </div>
-        <RateLine min={r.spread.min} max={r.spread.max} />
-        {r.driver ? (
-          <p className="small">
-            Biggest driver: <strong>{r.driver.dimension.label}</strong> ({r.driver.hours.max - r.driver.hours.min} h apart).
-            Answering question {r.questions.find((q) => q.dimId === r.driver!.dimId)?.number} removes up to that much.
-          </p>
-        ) : (
-          <p className="small">Every decision that changes the hours is settled.</p>
-        )}
-        <details>
-          <summary className="small">How the {r.spread.min} to {r.spread.max} hours add up</summary>
-          <table className="tbl small">
-            <thead>
-              <tr>
-                <th>Row</th>
-                <th>Status</th>
-                <th className="num">Low</th>
-                <th className="num">High</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Setup every {r.type.label.toLowerCase()} needs</td>
-                <td>fixed</td>
-                <td className="num">{r.spread.base}</td>
-                <td className="num">{r.spread.base}</td>
-              </tr>
-              {hourRows.map((p) => (
-                <tr key={p.dimId}>
-                  <td>{p.dimension.label}</td>
-                  <td>{p.label}</td>
-                  <td className="num">{p.hours.min}</td>
-                  <td className="num">{p.hours.max}</td>
-                </tr>
-              ))}
-              <tr className="total">
-                <td>Total</td>
-                <td />
-                <td className="num">{r.spread.min}</td>
-                <td className="num">{r.spread.max}</td>
-              </tr>
-            </tbody>
-          </table>
-        </details>
-      </div>
-
-      <div className="counts">
-        {counts.map(([l, n]) => (
-          <span key={l} className={`pill ${l[0].toLowerCase()}`}>
-            {l} {n}
-          </span>
-        ))}
-      </div>
-
-      {(['Confirmed', 'Unclear', 'Missing'] as Label[]).map((label) => {
-        const list = r.points.filter((p) => p.label === label);
-        if (!list.length) return null;
-        return (
-          <div key={label} className="group">
-            <h3 className={`gh ${label[0].toLowerCase()}`}>{label}</h3>
-            {list.map((p) => (
-              <PointCard
-                key={p.dimId}
-                p={p}
-                open={focus === p.dimId}
-                onToggle={() => setFocus(focus === p.dimId ? null : p.dimId)}
-                override={overrides[p.dimId]}
-                setOverride={(o) => setOverride(p.dimId, o)}
-              />
-            ))}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function PointCard({
   p,
-  open,
-  onToggle,
+  focused,
   override,
   setOverride,
+  assumedKey,
+  toggleAssume,
+  pace,
 }: {
   p: Point;
-  open: boolean;
-  onToggle: () => void;
+  focused: boolean;
   override?: Override;
   setOverride: (o: Override | null) => void;
+  assumedKey?: string;
+  toggleAssume: (key: string) => void;
+  pace: number;
 }) {
-  const [note, setNote] = useState(override?.note ?? '');
-  const [reading, setReading] = useState(override?.readingKey ?? p.reading?.key ?? p.dimension.readings[0].key);
-  const spreadable = p.dimension.kind === 'hours';
+  const [confirming, setConfirming] = useState(false);
+  const [note, setNote] = useState('');
+  const [reading, setReading] = useState(assumedKey ?? p.dimension.readings[0].key);
+  const hours = p.dimension.kind === 'hours';
+  const open = p.label !== 'Confirmed';
+  const w = WORDS[p.label];
+  const h = (n: number) => atPace(n, pace);
+  const source = p.source === 'client-answered' ? 'the client answered your link' : p.source === 'client-told-me' ? 'the client told you' : null;
   return (
-    <div className={`card ${open ? 'open' : ''}`}>
-      <button className="card-head" onClick={onToggle} aria-expanded={open}>
-        <span className="title">{p.dimension.label}</span>
-        <span className="meta">
-          {p.source === 'client-told-me' ? 'client told me' : p.quote ? formatPointer(p.quote.pointer) : 'effort table'}
-          {spreadable && p.label !== 'Confirmed' && ` · ${p.hours.min} to ${p.hours.max} h`}
-        </span>
-      </button>
-      {p.quote && p.source !== 'client-told-me' && <q className="quote">{p.quote.text}</q>}
-      {p.label === 'Confirmed' && p.reading && (
-        <p className="small">
-          Reading: {p.dimension.kind === 'hours' ? `${p.reading.label} (${p.reading.min} to ${p.reading.max} h)` : p.reading.label}
-          {p.note && <> · Note: {p.note}</>}
+    <article id={`pt-${p.dimId}`} className={`point ${w.cls} ${focused ? 'focus' : ''}`}>
+      <header>
+        <h4>{p.dimension.label}</h4>
+        {hours && open && (
+          <span className="hrs" title="How far apart the possible answers are">
+            {h(p.hours.min)}–{h(p.hours.max)} h
+          </span>
+        )}
+        {hours && !open && p.reading && <span className="hrs ok">{h(p.reading.min)}–{h(p.reading.max)} h</span>}
+      </header>
+      {p.quote && p.source === 'request' && <q className="quote">{p.quote.text}</q>}
+      {p.label === 'Missing' && !p.note && <p className="why">The message doesn’t say. Depending on the answer, this is a small job or a big one.</p>}
+      {p.vague.length > 0 && p.source === 'request' && <p className="why">Why it’s vague: {p.vague.map((v) => `“${v.text}” (${v.why})`).join(', ')}.</p>}
+      {p.label === 'Unclear' && !p.vague.length && p.source === 'request' && !p.note && (
+        <p className="why">It’s mentioned, but not which way. Each answer means a different amount of work.</p>
+      )}
+      {p.note && open && <p className="why">{p.note}</p>}
+      {!open && p.reading && (
+        <p className="agreed">
+          ✓ {hours ? p.reading.label : p.note ?? (p.quote ? `“${p.quote.text}”` : p.reading.label)}
+          {source && <span className="muted"> · {source}</span>}
+          {p.note && hours && <span className="muted"> · {p.note}</span>}
         </p>
       )}
-      {p.vague.length > 0 && (
-        <p className="small warn">
-          Vague: {p.vague.map((v) => `"${v.text}" (${v.why})`).join(', ')}
-        </p>
+
+      {open && hours && (
+        <div className="options" role="group" aria-label={`Possible answers for ${p.dimension.label}`}>
+          {p.dimension.readings.map((rd) => (
+            <button
+              key={rd.key}
+              className={`opt ${assumedKey === rd.key ? 'on' : ''}`}
+              aria-pressed={assumedKey === rd.key}
+              onClick={() => toggleAssume(rd.key)}
+              title="Try this answer: the range above updates. It is not saved to the brief."
+            >
+              <span>{rd.label}</span>
+              <b>
+                {h(rd.min)}–{h(rd.max)} h
+              </b>
+            </button>
+          ))}
+        </div>
       )}
-      {p.label === 'Missing' && <p className="small muted">The request does not touch this. It changes the effort, so it needs an answer.</p>}
-      {open && (
-        <div className="detail">
-          {spreadable && p.label !== 'Confirmed' && (
-            <>
-              <p className="small muted">Possible readings. These are possibilities and never enter the brief.</p>
-              <ul className="readings">
-                {p.dimension.readings.map((rd, i) => (
-                  <li key={rd.key}>
-                    <span>
-                      {'ABCDEFG'[i]}) {rd.label}
-                    </span>
-                    <span className="num">
-                      {rd.min} to {rd.max} h
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          <div className="resolve">
-            <p className="small"><strong>Resolve</strong></p>
-            <label className="small">
-              Client told me:
+
+      <div className="acts">
+        {open && !confirming && (
+          <button
+            className="btn small"
+            onClick={() => {
+              setReading(assumedKey ?? p.dimension.readings[0].key);
+              setConfirming(true);
+            }}
+          >
+            Client confirmed…
+          </button>
+        )}
+        {override && (
+          <button className="link small" onClick={() => setOverride(null)}>
+            Undo
+          </button>
+        )}
+        {p.label === 'Confirmed' && p.source === 'request' && !override && (
+          <button className="link small" onClick={() => setOverride({ label: 'Unclear' })}>
+            Not so sure? Mark vague
+          </button>
+        )}
+      </div>
+      {confirming && (
+        <div className="confirm">
+          {hours && p.dimension.readings.length > 1 && (
+            <label>
+              They chose
               <select value={reading} onChange={(e) => setReading(e.target.value)}>
                 {p.dimension.readings.map((rd) => (
                   <option key={rd.key} value={rd.key}>
@@ -448,71 +789,301 @@ function PointCard({
                 ))}
               </select>
             </label>
+          )}
+          <label>
+            {hours ? 'Where did they say it?' : 'What exactly did they say?'}
             <input
-              className="note"
-              placeholder={p.dimension.kind === 'hours' ? 'Note, for example "said on the call"' : 'What they said, for example "₹20,000" or "10 Feb"'}
               value={note}
+              autoFocus
               onChange={(e) => setNote(e.target.value)}
+              placeholder={hours ? 'e.g. on the call on Monday' : p.dimension.id === 'budget' ? 'e.g. ₹20,000 maximum' : 'e.g. live by 10 February'}
             />
-            <div className="row">
-              <button
-                className="primary small-btn"
-                disabled={!note.trim()}
-                title={note.trim() ? '' : 'A note is needed so the brief shows where this came from'}
-                onClick={() => setOverride({ label: 'Confirmed', readingKey: reading, note: note.trim() })}
-              >
-                Mark confirmed
-              </button>
-              {p.label !== 'Unclear' && (
-                <button className="small-btn" onClick={() => setOverride({ label: 'Unclear' })}>
-                  Mark unclear
-                </button>
-              )}
-              {override && (
-                <button className="link" onClick={() => setOverride(null)}>
-                  Undo my change
-                </button>
-              )}
-            </div>
+          </label>
+          <div className="row">
+            <button
+              className="btn primary small"
+              disabled={!note.trim()}
+              onClick={() => {
+                setOverride({ label: 'Confirmed', readingKey: hours ? reading : p.dimension.readings[0].key, note: note.trim() });
+                setConfirming(false);
+              }}
+            >
+              Save as agreed
+            </button>
+            <button className="link small" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
           </div>
+          <p className="muted tiny">The brief will show this came from the client, with your note.</p>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* ---------------- Step 2: ask ---------------- */
+
+function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPrefs: (p: Prefs) => void; copy: (t: string, m?: string) => void }) {
+  const qs = r.questions.slice(0, 7);
+  const [link, setLink] = useState('');
+  const message = questionsText(r);
+  function makeLink() {
+    const payload: AskPayload = {
+      v: 1,
+      type: r.type.id,
+      from: prefs.from.trim(),
+      questions: qs.map((q) => ({ id: q.dimId, text: q.text, options: q.options.map((o) => ({ key: o.key, label: o.label })) })),
+    };
+    const url = `${window.location.origin}${window.location.pathname}#ask=${encodeAsk(payload)}`;
+    setLink(url);
+    copy(url, 'Question link copied');
+  }
+  if (!qs.length)
+    return (
+      <section className="card pad">
+        <h3>Nothing left to ask</h3>
+        <p>Every decision that changes the price is settled. Go to step 3 to quote.</p>
+      </section>
+    );
+  return (
+    <div className="ask">
+      <section className="card pad">
+        <h3>Send these {qs.length} questions</h3>
+        <p className="muted">Ordered by how many hours each answer settles. Budget and launch date are always near the top, because they decide what’s possible.</p>
+        <ol className="qs">
+          {qs.map((q) => (
+            <li key={q.dimId}>
+              <div className="q">
+                <span>{q.text}</span>
+                <span className={`badge ${q.forced ? 'b2' : ''}`}>{q.forced ? 'always ask' : `settles up to ${atPace(q.hoursRemoved, prefs.pace)} h`}</span>
+              </div>
+              {q.options.length > 0 && (
+                <ul className="qopts">
+                  {q.options.map((o, i) => (
+                    <li key={o.key}>
+                      <b>{'ABCDE'[i]}</b> {o.label}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+        {r.questions.length > qs.length && <p className="muted small">{r.questions.length - qs.length} smaller questions are left out to keep this short.</p>}
+      </section>
+      <section className="send">
+        <div className="card pad hero-card">
+          <span className="new">New</span>
+          <h3>Let the client answer with taps</h3>
+          <p>
+            Create a link to a short, friendly page with these questions. Your client taps their answers and sends you a link back. Open it here and the
+            answers fill in by themselves.
+          </p>
+          <label className="small field">
+            Sign the page as (optional)
+            <input value={prefs.from} maxLength={60} placeholder="Your name or studio" onChange={(e) => setPrefs({ ...prefs, from: e.target.value })} />
+          </label>
+          <div className="row">
+            <button className="btn primary" onClick={makeLink}>
+              Create question link
+            </button>
+            {link && (
+              <a
+                className="btn wa"
+                href={wa(`Hi! To give you an accurate price, could you answer a few quick questions? It takes a minute: ${link}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Send on WhatsApp
+              </a>
+            )}
+          </div>
+          {link && (
+            <div className="linkbox">
+              <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Question link" />
+              <a className="small" href={link} target="_blank" rel="noopener noreferrer">
+                Preview what the client sees
+              </a>
+            </div>
+          )}
+          <p className="muted tiny">The questions travel inside the link itself. Nothing is stored on a server, and the client never sees your hours or rate.</p>
+        </div>
+        <div className="card pad">
+          <h3>Or send them as a message</h3>
+          <pre className="plain">{message}</pre>
+          <div className="row">
+            <button className="btn" onClick={() => copy(message, 'Questions copied')}>
+              Copy message
+            </button>
+            <a className="btn wa" href={wa(message)} target="_blank" rel="noopener noreferrer">
+              WhatsApp
+            </a>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- Step 3: packages ---------------- */
+
+function PackagesStep({
+  r,
+  rate,
+  pace,
+  copy,
+  prefs,
+  setPrefs,
+}: {
+  r: Review;
+  rate: number;
+  pace: number;
+  copy: (t: string, m?: string) => void;
+  prefs: Prefs;
+  setPrefs: (p: Prefs) => void;
+}) {
+  const pk = packages(r);
+  const blurbs: Record<string, string> = { Basic: 'The essentials, launched fast', Standard: 'The balanced choice', Complete: 'Everything handled for them' };
+  const price = (h: { min: number; max: number }) => {
+    const mid = ((atPace(h.min, pace) + atPace(h.max, pace)) / 2) * rate;
+    return inr(Math.round(mid / 500) * 500);
+  };
+  const same = pk[0].hours.max === pk[2].hours.max;
+  const fixed = pk[0].items.filter((i) => i.fixed);
+  const message = [
+    `Thanks for the details! Here are three ways we can do your ${r.type.label.toLowerCase()}:`,
+    '',
+    ...pk.flatMap((p) => [
+      `*${p.name}*${rate > 0 ? ` (about ${price(p.hours)})` : ''}: ${blurbs[p.name]}`,
+      ...p.items.filter((i) => !i.fixed).map((i) => `• ${i.label}: ${i.choice}`),
+      '',
+    ]),
+    fixed.length ? `All three include what we already agreed: ${fixed.map((i) => `${i.label.toLowerCase()} (${i.choice.toLowerCase()})`).join(', ')}.` : '',
+    'Tell me which one suits you, or mix and match.',
+  ]
+    .filter((l, i, a) => !(l === '' && a[i - 1] === ''))
+    .join('\n');
+  return (
+    <div className="pk">
+      <div className="pk-head">
+        <div>
+          <h3>Quote three packages instead of one guess</h3>
+          <p className="muted">
+            Each open decision gets its lightest answer in Basic, a middle one in Standard and the fullest in Complete. Whatever is already agreed stays the
+            same in all three. The client picks the scope, and your price stays honest.
+          </p>
+        </div>
+        {!(rate > 0) && (
+          <label className="rate-ask">
+            Your hourly rate ₹
+            <input
+              type="number"
+              inputMode="numeric"
+              placeholder="500"
+              value={prefs.rate}
+              onChange={(e) => setPrefs({ ...prefs, rate: e.target.value.replace(/[^0-9]/g, '').slice(0, 6) })}
+            />
+            <span className="tiny muted">to show prices</span>
+          </label>
+        )}
+      </div>
+      {same ? (
+        <p className="card pad">Every decision is settled, so all three packages would be the same. Send one price.</p>
+      ) : (
+        <div className="pk-grid">
+          {pk.map((p) => (
+            <section key={p.name} className={`card package ${p.name === 'Standard' ? 'mid' : ''}`}>
+              {p.name === 'Standard' && <span className="ribbon">The middle path</span>}
+              <h4>{p.name}</h4>
+              <p className="muted small">{blurbs[p.name]}</p>
+              <p className="pk-price">{rate > 0 ? `about ${price(p.hours)}` : `${atPace(p.hours.min, pace)}–${atPace(p.hours.max, pace)} h`}</p>
+              {rate > 0 && (
+                <p className="tiny muted">
+                  {atPace(p.hours.min, pace)}–{atPace(p.hours.max, pace)} hours at {inr(rate)}/hr, middle of the range
+                </p>
+              )}
+              <ul>
+                {p.items.map((i) => (
+                  <li key={i.label} className={i.fixed ? 'fixed' : ''}>
+                    <span>{i.label}</span>
+                    <b>{i.choice}</b>
+                    {i.fixed && <em>agreed</em>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {!same && (
+        <div className="row">
+          <button className="btn primary" onClick={() => copy(message, 'Packages copied')}>
+            Copy packages as a message
+          </button>
+          <a className="btn wa" href={wa(message)} target="_blank" rel="noopener noreferrer">
+            Send on WhatsApp
+          </a>
+          <span className="muted tiny">Budget and launch date aren’t part of the packages: agree them separately.</span>
         </div>
       )}
     </div>
   );
 }
 
-function BriefView({
+/* ---------------- Step 4: brief ---------------- */
+
+function BriefStep({
   r,
   edits,
   setEdits,
-  say,
+  copy,
+  pace,
 }: {
-  r: ReturnType<typeof review>;
+  r: Review;
   edits: Record<string, string>;
   setEdits: (e: Record<string, string>) => void;
-  say: (m: string) => void;
+  copy: (t: string, m?: string) => void;
+  pace: number;
 }) {
   const rows = buildBrief(r);
-  const md = () => {
+  const list = checklist(r);
+  const agreed = rows.filter((x) => x.confirmed).length;
+  function md() {
     let text = briefMarkdown(r);
-    for (const [field, v] of Object.entries(edits)) text = text.replace(new RegExp(`\\| ${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\| [^|]*\\|`), `| ${field} | ${v} (edited by you) |`);
-    return text;
-  };
+    for (const [field, v] of Object.entries(edits)) {
+      const row = rows.find((x) => x.field === field);
+      if (row) text = text.replace(`| ${field} | ${row.value.replace(/\|/g, '/')} |`, `| ${field} | ${v.replace(/\|/g, '/')} (edited by you) |`);
+    }
+    return text.replace(
+      /Scope spread \(estimate, not a quote\): \d+ to \d+ hours\./,
+      `Estimated effort (not a quote): ${atPace(r.spread.min, pace)} to ${atPace(r.spread.max, pace)} hours.`,
+    );
+  }
   return (
-    <div>
+    <div className="brief card pad">
       <div className="row between">
-        <h2 className="h2">Draft brief</h2>
-        <button className="primary" onClick={() => copy(md(), say)}>
-          Copy brief as Markdown
-        </button>
+        <div>
+          <h3>Project brief</h3>
+          <p className="muted small">
+            {agreed} of {rows.length} items agreed. Only agreed items get a value; the rest say “To be confirmed”, so nothing you guessed reaches the client.
+            Click any value to edit it.
+          </p>
+        </div>
+        <div className="row noprint">
+          <button className="btn" onClick={() => window.print()}>
+            Print or save PDF
+          </button>
+          <button className="btn primary" onClick={() => copy(md(), 'Brief copied as Markdown')}>
+            Copy brief
+          </button>
+        </div>
       </div>
-      <p className="small muted">Filled only from confirmed points. Everything else reads "To be confirmed". You can edit any value.</p>
-      <table className="tbl brief">
+      <table className="tbl">
         <thead>
           <tr>
-            <th>Field</th>
-            <th>Value</th>
-            <th>Source</th>
+            <th>Item</th>
+            <th>Agreed value</th>
+            <th>Where it came from</th>
           </tr>
         </thead>
         <tbody>
@@ -520,23 +1091,21 @@ function BriefView({
             <tr key={row.field} className={row.confirmed ? '' : 'tbc'}>
               <td>{row.field}</td>
               <td>
-                <input
-                  aria-label={`${row.field} value`}
-                  value={edits[row.field] ?? row.value}
-                  onChange={(e) => setEdits({ ...edits, [row.field]: e.target.value })}
-                />
-                {edits[row.field] !== undefined && <span className="small muted"> edited by you</span>}
+                <input className="cell" value={edits[row.field] ?? row.value} aria-label={`${row.field} value`} onChange={(e) => setEdits({ ...edits, [row.field]: e.target.value })} />
+                {edits[row.field] !== undefined && <span className="tiny muted"> edited by you</span>}
               </td>
-              <td className="small">{row.source}</td>
+              <td className="small">{row.source.replace(/^s(\d+) w(\d+)-(\d+)$/, 'the message, sentence $1')}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <h2 className="h2">Deliverables checklist</h2>
+      <h3>Deliverables checklist</h3>
       <ul className="checklist">
-        {checklist(r).map((c) => (
+        {list.map((c) => (
           <li key={c.item}>
-            <input type="checkbox" aria-label={c.item} /> {c.item} <span className="small muted">({c.status})</span>
+            <label>
+              <input type="checkbox" /> {c.item} <span className="muted small">({c.status.toLowerCase()})</span>
+            </label>
           </li>
         ))}
       </ul>
@@ -544,126 +1113,160 @@ function BriefView({
   );
 }
 
-function QuestionsView({ r, say }: { r: ReturnType<typeof review>; say: (m: string) => void }) {
-  const text = questionsText(r);
-  return (
-    <div>
-      <div className="row between">
-        <h2 className="h2">Questions to send</h2>
-        <button className="primary" onClick={() => copy(text, say)} disabled={!r.questions.length}>
-          Copy questions
-        </button>
+/* ---------------- The client's page ---------------- */
+
+function ClientPage({ payload }: { payload: AskPayload | null }) {
+  const [answers, setAnswers] = useState<AnswerPayload['answers']>({});
+  const [done, setDone] = useState('');
+  if (!payload)
+    return (
+      <div className="client">
+        <div className="client-card card pad">
+          <h1>This link isn’t complete</h1>
+          <p>Part of the link may be missing. Ask the person who sent it to send it again.</p>
+        </div>
       </div>
-      {r.questions.length === 0 ? (
-        <p>Nothing is open. The brief is ready to price.</p>
-      ) : (
-        <>
-          <p className="small muted">
-            Ordered by the hours each answer removes. Budget and launch date always sit in the first five, because they decide
-            which readings are possible. The client can reply with letters.
-          </p>
-          <ol className="qs">
-            {r.questions.slice(0, 7).map((q) => (
-              <li key={q.dimId}>
-                <span>{q.text}</span>
-                <span className="small muted"> {q.forced ? '(always asked early)' : `(removes up to ${q.hoursRemoved} h)`}</span>
-                {q.options.length > 0 && (
-                  <ol type="A">
-                    {q.options.map((o) => (
-                      <li key={o.key}>{o.label}</li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            ))}
-          </ol>
-          <pre className="plain">{text}</pre>
-        </>
-      )}
+    );
+  const who = payload.from || 'the person who sent this';
+  const answered = payload.questions.filter((q) => answers[q.id]?.key || answers[q.id]?.text?.trim()).length;
+  function set(id: string, a: { key?: string; text?: string }) {
+    setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...a } }));
+  }
+  function finish() {
+    const clean: AnswerPayload['answers'] = {};
+    for (const [k, a] of Object.entries(answers)) if (a.key || a.text?.trim()) clean[k] = { key: a.key, text: a.text?.trim() || undefined };
+    const url = `${window.location.origin}${window.location.pathname}#answers=${encodeAnswers({ v: 1, type: payload!.type, answers: clean })}`;
+    setDone(url);
+    window.scrollTo({ top: 0 });
+  }
+  if (done)
+    return (
+      <div className="client">
+        <div className="client-card card pad">
+          <h1>Thank you! One last step</h1>
+          <p>Send this link back to {who}. It carries your answers, so they can prepare an accurate price.</p>
+          <div className="row">
+            <a className="btn wa big" href={wa(`Here are my answers: ${done}`)} target="_blank" rel="noopener noreferrer">
+              Send on WhatsApp
+            </a>
+            <button className="btn big" onClick={() => navigator.clipboard?.writeText(done)}>
+              Copy link
+            </button>
+          </div>
+          <input className="linkfield" readOnly value={done} onFocus={(e) => e.currentTarget.select()} aria-label="Your answers link" />
+          <button className="link small" onClick={() => setDone('')}>
+            Change my answers
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="client">
+      <div className="client-card card pad">
+        <p className="eyebrow">A few quick questions about your project</p>
+        <h1>{payload.from ? `${payload.from} would like to check a few details` : 'Help us give you an accurate price'}</h1>
+        <p className="muted">Tap the answer that fits best. Not sure? Skip it or write in your own words. It takes about a minute.</p>
+        <div className="progress" aria-label={`${answered} of ${payload.questions.length} answered`}>
+          <span style={{ width: `${(answered / Math.max(1, payload.questions.length)) * 100}%` }} />
+        </div>
+        {payload.questions.map((q, i) => (
+          <fieldset key={q.id} className="cq">
+            <legend>
+              <span className="qn">{i + 1}</span> {q.text}
+            </legend>
+            {q.options.length > 0 && (
+              <div className="copts">
+                {q.options.map((o) => (
+                  <button
+                    key={o.key}
+                    className={`copt ${answers[q.id]?.key === o.key ? 'on' : ''}`}
+                    aria-pressed={answers[q.id]?.key === o.key}
+                    onClick={() => set(q.id, { key: answers[q.id]?.key === o.key ? undefined : o.key })}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <input
+              className="ctext"
+              placeholder={q.options.length ? 'Anything to add? (optional)' : 'Your answer'}
+              value={answers[q.id]?.text ?? ''}
+              maxLength={300}
+              onChange={(e) => set(q.id, { text: e.target.value })}
+            />
+          </fieldset>
+        ))}
+        <div className="row">
+          <button className="btn primary big" onClick={finish} disabled={answered === 0}>
+            Send my answers
+          </button>
+          <span className="muted small">
+            {answered} of {payload.questions.length} answered
+          </span>
+        </div>
+        <p className="muted tiny">Your answers stay in this page and in the link you send back. Nothing is saved on a server.</p>
+      </div>
+      <p className="client-foot tiny muted">Made with Scope Spread</p>
     </div>
   );
 }
 
-function HowView() {
-  return (
-    <div className="how">
-      <h2 className="h2">How Scope Spread works</h2>
-      <ol>
-        <li>
-          <strong>Segment.</strong> The request is split into numbered sentences and words, and every word keeps its exact
-          character position.
-        </li>
-        <li>
-          <strong>Read.</strong> Rules from the effort table find the phrases that settle or touch each decision. A rule returns a
-          pointer (sentence, first word, last word), never its own wording.
-        </li>
-        <li>
-          <strong>Resolve.</strong> Code cuts each quote from the original text by its pointer, so a quote can never be reworded.
-          A bad pointer is dropped, not repaired.
-        </li>
-        <li>
-          <strong>Gaps.</strong> Every effort table row the request does not touch is Missing. The same request always gives the
-          same list.
-        </li>
-        <li>
-          <strong>Spread and rank.</strong> Each open decision adds its lowest and highest reading to the total. Questions are
-          ordered by the hours each answer removes.
-        </li>
-        <li>
-          <strong>Brief.</strong> A template reads only Confirmed points. Readings and the spread never reach it.
-        </li>
-      </ol>
-      <p className="small muted">
-        Hour ranges are the team's own starting estimates for one freelancer, not measured data. Vague words come from a reviewed
-        list. Source code and tests are in the project repository.
-      </p>
-    </div>
-  );
-}
+/* ---------------- How it works ---------------- */
 
-const RATE_KEY = 'scope-spread:rate:v1';
-
-/** The spread in rupees at the user's own hourly rate. The rate stays in this browser. */
-function RateLine({ min, max }: { min: number; max: number }) {
-  const [rate, setRate] = useState<string>(() => {
-    try {
-      return localStorage.getItem(RATE_KEY) ?? '';
-    } catch {
-      return '';
-    }
-  });
-  useEffect(() => {
-    try {
-      if (rate) localStorage.setItem(RATE_KEY, rate);
-      else localStorage.removeItem(RATE_KEY);
-    } catch {
-      /* storage blocked: keep the rate for this visit only */
-    }
-  }, [rate]);
-  const range = rupeeRange({ min, max }, Number(rate));
+function HowItWorks({ onTry }: { onTry: () => void }) {
   return (
-    <div className="rate small">
-      <label>
-        Your hourly rate (₹){' '}
-        <input
-          type="number"
-          min={1}
-          step={50}
-          inputMode="numeric"
-          value={rate}
-          placeholder="e.g. 500"
-          onChange={(e) => setRate(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
-          aria-label="Your hourly rate in rupees"
-        />
-      </label>
-      {range ? (
-        <span>
-          {' '}
-          = <strong>{range.min} to {range.max}</strong> at your rate
-        </span>
-      ) : (
-        <span className="muted"> Add your rate to see the spread in rupees.</span>
-      )}
-    </div>
+    <main className="how">
+      <section className="card pad">
+        <h2>How Scope Spread works</h2>
+        <p className="lead">It reads a client’s message the way an experienced freelancer would, and it shows its working every time.</p>
+        <ol className="how-list">
+          <li>
+            <b>It knows the decisions that change the price.</b> For each kind of project (online store, website, mobile app) Scope Spread has a list of the
+            decisions that move the hours: the platform, payments, returns, design, content, revisions and more.
+          </li>
+          <li>
+            <b>It checks what the message says about each one.</b> If the message settles it in plain words, it’s <span className="tc">clear</span>. If it
+            mentions it with words like “simple”, “modern” or “soon”, it’s <span className="tu">vague</span>. If it says nothing, it’s{' '}
+            <span className="tm">not mentioned</span>.
+          </li>
+          <li>
+            <b>It quotes the client word for word.</b> Every highlight is cut straight from the message, never reworded, so you can show the client exactly
+            what they wrote.
+          </li>
+          <li>
+            <b>It adds up the hours.</b> Each open decision has a few possible answers with hour ranges. Add them up and you see how big the job could really
+            be. Set your own rate and pace to make it yours.
+          </li>
+          <li>
+            <b>It tells you what to ask first.</b> Questions are ordered by how many hours each answer settles. Send them as a message, or as a link your client
+            answers with taps.
+          </li>
+          <li>
+            <b>The brief only holds what’s agreed.</b> Guesses and tried answers never reach the brief. Anything not agreed says “To be confirmed”.
+          </li>
+        </ol>
+        <div className="row">
+          <button className="btn primary big" onClick={onTry}>
+            Try it with an example
+          </button>
+        </div>
+      </section>
+      <section className="card pad">
+        <h3>Good to know</h3>
+        <ul className="faq">
+          <li>
+            <b>Is my client’s message uploaded?</b> No. Everything runs in your browser. There is no account and no server, and no AI service sees it.
+          </li>
+          <li>
+            <b>Where do the hours come from?</b> They are our starting estimates for one freelancer. Choose your pace to scale them to how you work.
+          </li>
+          <li>
+            <b>Does it understand Hinglish?</b> It flags common Hinglish words like “jaldi” and “simple sa” as vague. Full Hindi and Hinglish reading is next on
+            our list.
+          </li>
+        </ul>
+      </section>
+    </main>
   );
 }

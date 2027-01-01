@@ -101,3 +101,55 @@ describe('rupee range', () => {
     expect(rupeeRange({ min: 23, max: 154 }, NaN)).toBeNull();
   });
 });
+
+import { packages, whatIfSpread, narrowedBy, atPace } from '../src/engine/review';
+import { decodeAnswers, decodeAsk, encodeAnswers, encodeAsk } from '../src/engine/link';
+import { findVague } from '../src/engine/vague';
+
+describe('try an answer, packages and pace', () => {
+  const r = review(KURTIS, getType('store'));
+  it('an assumed answer narrows the what-if range but changes no label', () => {
+    const w = whatIfSpread(r, { platform: 'builder' });
+    expect(w.count).toBe(1);
+    expect(w.max).toBeLessThan(r.spread.max);
+    expect(r.points.find((p) => p.dimId === 'platform')!.label).toBe('Missing');
+    expect(buildBrief(r).find((b) => b.field.toLowerCase().includes('platform'))!.confirmed).toBe(false);
+  });
+  it('three packages go from lightest to fullest and stay inside the spread', () => {
+    const [b, s, c] = packages(r);
+    expect(b.hours.max).toBeLessThanOrEqual(s.hours.max);
+    expect(s.hours.max).toBeLessThanOrEqual(c.hours.max);
+    expect(b.hours.min).toBeGreaterThanOrEqual(r.spread.min);
+    expect(c.hours.max).toBeLessThanOrEqual(r.spread.max);
+    expect(b.items.find((i) => i.fixed)).toBeTruthy(); // payments is settled and fixed in all three
+  });
+  it('top questions narrow the range by their hours; pace scales hours', () => {
+    expect(narrowedBy(r, 1)).toBe(r.questions[0].hoursRemoved);
+    expect(atPace(100, 0.75)).toBe(75);
+    expect(atPace(100, NaN)).toBe(100);
+  });
+});
+
+describe('client answer link', () => {
+  it('questions and answers survive the round trip, including Hindi text', () => {
+    const ask = { v: 1 as const, type: 'store', from: 'Adhitya', questions: [{ id: 'platform', text: 'Ready builder or from scratch?', options: [{ key: 'builder', label: 'Ready builder' }] }] };
+    expect(decodeAsk(encodeAsk(ask))).toEqual(ask);
+    const ans = { v: 1 as const, type: 'store', answers: { platform: { key: 'builder' }, budget: { text: '₹20,000 तक' } } };
+    expect(decodeAnswers(encodeAnswers(ans))).toEqual(ans);
+  });
+  it('a broken link is refused, not half-read', () => {
+    expect(decodeAsk('not-a-link')).toBeNull();
+    expect(decodeAnswers(encodeAsk({ v: 1, type: 'x', from: '', questions: [] }))).toBeNull();
+  });
+  it('client answers through the link confirm a point with its own source', () => {
+    const r2 = review(KURTIS, getType('store'), { platform: { label: 'Confirmed', readingKey: 'builder', via: 'link' } });
+    expect(r2.points.find((p) => p.dimId === 'platform')!.source).toBe('client-answered');
+  });
+});
+
+describe('Hinglish vague words', () => {
+  it('flags jaldi and simple sa', () => {
+    const hits = findVague('Ek simple sa store chahiye, jaldi se.');
+    expect(hits.map((h) => h.text)).toEqual(['simple sa', 'jaldi se']);
+  });
+});

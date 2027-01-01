@@ -6,6 +6,11 @@ export interface VagueTerm {
 }
 
 export const VAGUE_TERMS: VagueTerm[] = [
+  // Hinglish words clients often write (improvement 2, first part)
+  { pattern: /\bjaldi( se)?\b|\bturant\b/i, why: 'Hinglish for "soon": no date' },
+  { pattern: /\b(simple|achha|accha|badhiya|sundar) sa\b/i, why: 'Hinglish taste word, no reference' },
+  { pattern: /\b(thoda|kuch|bahut)\b/i, why: 'Hinglish for "some": no number' },
+  { pattern: /\b(sasta|kam budget|budget kam)\b/i, why: 'Hinglish for "cheap": no number' },
   { pattern: /\bnothing too fancy\b/i, why: 'no measurable meaning' },
   { pattern: /\bfancy\b/i, why: 'no measurable meaning' },
   { pattern: /\bsimple\b/i, why: 'simple for whom? no scope given' },

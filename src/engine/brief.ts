@@ -27,17 +27,16 @@ export function buildBrief(r: Review): BriefRow[] {
 function rowFor(p: Point, r: Review): BriefRow {
   const q = r.questions.find((x) => x.dimId === p.dimId);
   if (p.label === 'Confirmed' && p.reading) {
-    const value =
-      p.dimension.kind === 'hours'
-        ? p.reading.label
-        : p.quote
-          ? `"${p.quote.text}"`
-          : p.note ?? p.reading.label;
+    const byClient = p.source === 'client-told-me' || p.source === 'client-answered';
+    let value: string;
+    if (p.dimension.kind === 'hours') value = byClient && p.note ? `${p.reading.label} (${p.note})` : p.reading.label;
+    else if (byClient && p.note) value = p.note;
+    else value = p.quote ? `"${p.quote.text}"` : p.reading.label;
     return {
       field: p.dimension.briefField,
-      value: p.source === 'client-told-me' && p.note ? `${value} (client told me: ${p.note})` : value,
+      value,
       confirmed: true,
-      source: p.source === 'client-told-me' ? 'client told me' : pointerLabel(p.quote),
+      source: p.source === 'client-answered' ? 'client answered' : p.source === 'client-told-me' ? 'client told me' : pointerLabel(p.quote),
     };
   }
   const said = p.quote ? ` (request says "${p.quote.text}")` : '';
@@ -64,7 +63,7 @@ export function checklist(r: Review): Array<{ item: string; status: string }> {
   if (r.project) out.push({ item: r.type.label, status: 'Confirmed' });
   for (const p of r.points) {
     if (p.dimension.kind !== 'hours') continue;
-    if (p.label === 'Confirmed' && p.reading) out.push({ item: `${p.dimension.briefField}: ${p.reading.label}`, status: p.source === 'client-told-me' ? 'Confirmed by you' : 'Confirmed' });
+    if (p.label === 'Confirmed' && p.reading) out.push({ item: `${p.dimension.briefField}: ${p.reading.label}`, status: p.source === 'client-told-me' ? 'Confirmed by you' : p.source === 'client-answered' ? 'Confirmed by client' : 'Confirmed' });
   }
   const open = r.points.filter((p) => p.label !== 'Confirmed').map((p) => p.dimension.briefField);
   if (open.length) out.push({ item: open.join(', '), status: 'To be confirmed' });
