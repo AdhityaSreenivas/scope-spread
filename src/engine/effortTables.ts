@@ -159,7 +159,11 @@ const store: ProjectType = {
       briefField: 'Products',
       question: 'How many products, and who will add them to the store?',
       touch: [/\b\d+\s*(products|items|skus|designs|pieces)\b/i, /\b(catalog(ue)?|collection|inventory)\b/i],
-      settle: [{ reading: 'client', pattern: /\b(i|we|i'll|we'll)\b[^.]*\b(add|upload|enter)\b[^.]*\bproducts?\b/i }],
+      settle: [
+        { reading: 'client', pattern: /\b(i|we|i'll|we'll)\b[^.]*\b(add|upload|enter)\b[^.]*\b(products?|them|items)\b/i },
+        { reading: 'client', pattern: /\b(add|upload|enter)\b[^.]{0,20}\b(myself|ourselves)\b/i },
+        { reading: 'us', pattern: /\b(you|please)\b[^.]*\b(add|upload|enter)\b[^.]*\b(products?|them|items)\b/i },
+      ],
       readings: [
         { key: 'client', label: 'You add them after a short walkthrough', min: 1, max: 2 },
         { key: 'us', label: 'We add them for you', min: 6, max: 12 },
@@ -175,9 +179,11 @@ const store: ProjectType = {
       settle: [
         { reading: 'gateway_cod', pattern: /\b(razorpay|stripe|paytm|phonepe|cards?|pay online|online payments?|payment gateway|upi)\b[^.]*\b(cash on delivery|cod)\b|\b(cash on delivery|cod)\b[^.]*\b(razorpay|stripe|paytm|phonepe|cards?|pay online|online payments?|upi)\b/i },
         { reading: 'gateway', pattern: /\b(razorpay|stripe|paytm|phonepe|cards?|pay online|online payments?|payment gateway|upi)\b/i },
+        { reading: 'cod', pattern: /\b(cash on delivery|pay on delivery|cod)\b/i },
       ],
       readings: [
         { key: 'link', label: 'A UPI or payment link you share by hand', min: 1, max: 2 },
+        { key: 'cod', label: 'Cash on delivery only', min: 1, max: 2 },
         { key: 'gateway', label: 'Online payment at checkout', min: 3, max: 6 },
         { key: 'gateway_cod', label: 'Online payment plus cash on delivery', min: 5, max: 8 },
       ],
@@ -207,7 +213,7 @@ const store: ProjectType = {
       kind: 'hours',
       briefField: 'Shipping',
       question: 'How will orders reach customers?',
-      touch: [/\b(ship|shipping|deliver|delivery|courier|shiprocket|delhivery|dispatch)\b/i],
+      touch: [/\b(ship|shipping|courier|shiprocket|delhivery|dispatch)\b/i, /(?<!\b(cash|pay|payment) on )\b(deliver|delivery)\b/i],
       settle: [
         { reading: 'flat', pattern: /\b(flat (rate|charge|fee)|free (shipping|delivery)|i('ll| will) ship)\b/i },
         { reading: 'courier', pattern: /\b(courier|tracking|shiprocket|delhivery)\b/i },

@@ -125,7 +125,7 @@ const MONEY_ALL = /(₹|\brs\.?|\binr)\s?\d[\d,.]*\s?(k|lakh|lakhs)?|\b\d[\d,.]*
 function conflictFor(request: string, sentences: Sentence[], dim: Dimension, hits: Hit[]): string | null {
   if (dim.kind === 'money') {
     const amounts = [...request.matchAll(MONEY_ALL)].map((m) => m[0]);
-    const distinct = [...new Map(amounts.map((a) => [norm(a).replace(/^(rs|inr|₹)/, ''), a.trim()])).values()];
+    const distinct = [...new Map(amounts.map((a) => [norm(a).replace(/^(rs|inr|₹)/, ''), a.trim().replace(/[.,]+$/, '')])).values()];
     if (distinct.length > 1) return `two different amounts: ${distinct.slice(0, 3).map((v) => `"${v}"`).join(' and ')}`;
   } else if (dim.kind !== 'hours') {
     const vals = [...new Set(hits.map((h) => norm(request.slice(h.start, h.end))))];
@@ -336,7 +336,7 @@ export function packages(r: Review): Package[] {
       }
       const sorted = [...p.dimension.readings].sort((a, b) => a.max - b.max || a.min - b.min);
       // Standard: the middle answer; with two answers, the fuller one when it is a small job (12 h or less).
-      const middle = sorted.length >= 3 ? sorted[Math.floor((sorted.length - 1) / 2)] : sorted[sorted.length - 1].max <= 12 ? sorted[sorted.length - 1] : sorted[0];
+      const middle = sorted.length >= 3 ? sorted[Math.floor(sorted.length / 2)] : sorted[sorted.length - 1].max <= 12 ? sorted[sorted.length - 1] : sorted[0];
       const pick = tier === 0 ? sorted[0] : tier === 2 ? sorted[sorted.length - 1] : middle;
       items.push({ label: p.dimension.briefField, choice: pick.label, fixed: false });
       min += pick.min;

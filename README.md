@@ -67,7 +67,7 @@ A question link holds only the questions and, if you leave the box ticked, short
 ```bash
 npm install
 npm run dev      # local app
-npm test         # 45 tests (Vitest): engine, negation and conflicts, Hindi, link answers, hours, deliverables, approval
+npm test         # 51 tests (Vitest): engine, negation and conflicts, Hindi, link answers, hours, deliverables, approval
 npm run build    # type-check and production build
 ```
 
