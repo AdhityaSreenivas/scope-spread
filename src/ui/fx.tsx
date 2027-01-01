@@ -260,16 +260,16 @@ export function SplitChars({ text, start = 0, className = '' }: { text: string; 
   let i = start;
   return (
     <span className={`chars ${className}`} aria-hidden="true">
-      {text.split(' ').map((w, wi) => (
+      {text.split(' ').map((w, wi) => [
+        wi > 0 ? ' ' : null,
         <span className="cw" key={wi}>
-          {wi > 0 && <span className="sp">{' '}</span>}
           {w.split('').map((ch) => (
             <span className="ch" key={i} style={{ ['--i' as string]: i++ }}>
               {ch}
             </span>
           ))}
-        </span>
-      ))}
+        </span>,
+      ])}
     </span>
   );
 }
