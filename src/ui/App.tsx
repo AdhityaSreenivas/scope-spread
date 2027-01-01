@@ -4,6 +4,7 @@ import { Label, Override, Point, Review, atPace, narrowedBy, packages, review, w
 import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
 import { AnswerPayload, AskPayload, decodeAnswers, decodeAsk, encodeAnswers, encodeAsk } from '../engine/link';
 import { SAMPLES } from '../samples';
+import { Aurora, CountUp, HeroDemo, Marquee, SplitWords, useGlobalFx } from './fx';
 
 type Step = 'read' | 'ask' | 'packages' | 'brief';
 const STORE_KEY = 'scope-spread:draft:v2';
@@ -59,6 +60,7 @@ function readHash(): { ask?: AskPayload; answers?: AnswerPayload } {
 }
 
 export default function App() {
+  useGlobalFx();
   const [hash, setHash] = useState(readHash);
   useEffect(() => {
     const on = () => setHash(readHash());
@@ -242,7 +244,8 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
       ) : (
         <main className="work">
           <Summary r={r} assumed={assumed} prefs={prefs} setPrefs={setPrefs} rate={rate} onAsk={() => setStep('ask')} clearAssumed={() => setAssumed({})} />
-          <nav className="steps" aria-label="Steps">
+          <nav className="steps" aria-label="Steps" style={{ ['--k' as string]: ['read', 'ask', 'packages', 'brief'].indexOf(step) }}>
+            <span className="steps-ind" aria-hidden="true" />
             {(
               [
                 ['read', '1', 'What they asked for', 'Clear, vague or not mentioned'],
@@ -326,19 +329,60 @@ function Landing({
   onCancel: () => void;
 }) {
   return (
-    <main className="landing">
+    <main className={`landing${editing ? ' editing' : ''}`}>
       {!editing && (
-        <section className="hero">
-          <h1>
-            “Just a simple website” can be <span className="hl">4 hours</span> of work, or <span className="hl">40</span>.
-          </h1>
-          <p className="lead">
-            Paste the message a client sent you. Scope Spread shows what they actually asked for, what they left out, how many hours the job could really
-            take, and exactly what to ask before you send a price.
-          </p>
+        <section className="hero-wrap">
+          <Aurora />
+          <div className="hero-in">
+            <div className="hero">
+              <span className="kicker reveal">For freelancers who quote on WhatsApp</span>
+              <h1>
+                <SplitWords>
+                  {'“Just a simple website” can be '}
+                  <span className="hl">4 hours</span>
+                  {' of work, or '}
+                  <span className="hl hl2">40.</span>
+                </SplitWords>
+              </h1>
+              <p className="lead reveal">
+                Paste the message a client sent you. Scope Spread shows what they actually asked for, what they left out, how many hours the job could really
+                take, and exactly what to ask before you send a price.
+              </p>
+              <div className="hero-cta reveal">
+                <button className="btn glow big" onClick={() => onCheck(SAMPLES[0].text)}>
+                  Try the kurti store example <span className="arrow">→</span>
+                </button>
+                <a className="btn ghost-light big" href="#paste" onClick={(e) => { e.preventDefault(); document.getElementById('req')?.focus(); }}>
+                  Paste my own message
+                </a>
+              </div>
+              <div className="hero-trust reveal">
+                <span>✓ No sign-in</span>
+                <span>✓ Works on your phone</span>
+                <span>✓ Nothing leaves your browser</span>
+              </div>
+            </div>
+            <HeroDemo />
+          </div>
+          <Marquee
+            items={[
+              { t: 'nothing too fancy', k: 'u' },
+              { t: 'jaldi chahiye', k: 'u' },
+              { t: 'budget is flexible', k: 'u' },
+              { t: 'simple sa design', k: 'u' },
+              { t: 'who adds the products?', k: 'm' },
+              { t: 'next month', k: 'u' },
+              { t: 'pay online', k: 'c' },
+              { t: 'like Myntra', k: 'u' },
+              { t: 'shipping?', k: 'm' },
+              { t: 'thoda modern', k: 'u' },
+              { t: 'how many revisions?', k: 'm' },
+              { t: 'my sister will shoot the photos', k: 'c' },
+            ]}
+          />
         </section>
       )}
-      <section className="paste card">
+      <section className="paste card spot reveal" id="paste">
         <label htmlFor="req" className="paste-label">
           {editing ? 'Edit the client’s message' : 'Paste your client’s message'}
         </label>
@@ -356,7 +400,7 @@ function Landing({
         <div className="row between">
           <div className="row">
             <button className="btn primary big" onClick={() => onCheck()} disabled={!input.trim()}>
-              Check this message
+              Check this message <span className="arrow">→</span>
             </button>
             {editing && (
               <button className="btn ghost" onClick={onCancel}>
@@ -370,37 +414,47 @@ function Landing({
           <>
             <p className="muted small try">No message handy? Try an example:</p>
             <div className="samples">
-              {SAMPLES.map((s) => (
-                <button key={s.title} onClick={() => onCheck(s.text)}>
+              {SAMPLES.map((s, i) => (
+                <button key={s.title} className="chip" style={{ ['--i' as string]: i }} onClick={() => onCheck(s.text)}>
                   {s.title}
                 </button>
               ))}
             </div>
           </>
         )}
-        <p className="privacy small">Private by design: the check runs inside your browser. Nothing is uploaded or saved anywhere else.</p>
+        <p className="privacy small">🔒 Private by design: the check runs inside your browser. Nothing is uploaded or saved anywhere else.</p>
       </section>
       {!editing && (
-        <section className="three">
-          <div className="card">
-            <span className="big-n">1</span>
-            <h3>See what’s really asked</h3>
-            <p>
-              Every point in the message is sorted into <b className="tc">clear</b>, <b className="tu">vague</b> or <b className="tm">not mentioned</b>,
-              with the client’s own words as proof.
-            </p>
-          </div>
-          <div className="card">
-            <span className="big-n">2</span>
-            <h3>See the hidden work</h3>
-            <p>Each gap comes with the ways it could go and the hours each way takes, so you see the real range before you commit to a price.</p>
-          </div>
-          <div className="card">
-            <span className="big-n">3</span>
-            <h3>Ask, then quote</h3>
-            <p>Send a question link your client answers with taps, or offer three ready-made packages so the client picks the scope.</p>
-          </div>
-        </section>
+        <>
+          <section className="three">
+            <div className="card feat spot tilt reveal">
+              <span className="big-n">1</span>
+              <h3>See what’s really asked</h3>
+              <p>
+                Every point in the message is sorted into <b className="tc">clear</b>, <b className="tu">vague</b> or <b className="tm">not mentioned</b>,
+                with the client’s own words as proof.
+              </p>
+              <div className="feat-viz v1"><i className="c" /><i className="u" /><i className="u" /><i className="m" /><i className="c" /><i className="m" /></div>
+            </div>
+            <div className="card feat spot tilt reveal">
+              <span className="big-n">2</span>
+              <h3>See the hidden work</h3>
+              <p>Each gap comes with the ways it could go and the hours each way takes, so you see the real range before you commit to a price.</p>
+              <div className="feat-viz v2"><span /></div>
+            </div>
+            <div className="card feat spot tilt reveal">
+              <span className="big-n">3</span>
+              <h3>Ask, then quote</h3>
+              <p>Send a question link your client answers with taps, or offer three ready-made packages so the client picks the scope.</p>
+              <div className="feat-viz v3"><b>Basic</b><b className="on">Standard</b><b>Complete</b></div>
+            </div>
+          </section>
+          <section className="numbers reveal">
+            <div><strong><CountUp value={6.7} format={(n) => `${n.toFixed(1)}×`} ms={1400} /></strong><span>between the smallest and biggest version of the kurti store example</span></div>
+            <div><strong><CountUp value={84} format={(n) => `−${Math.round(n)} h`} ms={1400} /></strong><span>of guesswork gone in that example once the client answers 3 questions</span></div>
+            <div><strong>1 min</strong><span>for a client to answer your questions with taps, no login</span></div>
+          </section>
+        </>
       )}
     </main>
   );
@@ -448,18 +502,26 @@ function Summary({
   }, []);
   return (
     <section className="summary card" ref={ref}>
+      <span className="sum-glow" aria-hidden="true" />
       <div className="sum-main">
         <p className="eyebrow">
           {r.type.label} request · {open === 0 ? 'everything that changes the price is settled' : `${open} things still open`}
         </p>
         <h2>
-          This job could take <span className="range">{min}–{max} hours</span>
+          This job could take{' '}
+          <span className="range">
+            <CountUp value={min} />–<CountUp value={max} /> hours
+          </span>
         </h2>
         <div className="money">
           <p>
             {rate > 0 ? (
               <>
-                That’s <b>{inr(min * rate)} to {inr(max * rate)}</b> at {inr(rate)} an hour.
+                That’s{' '}
+                <b>
+                  <CountUp value={min * rate} format={(n) => inr(Math.round(n))} /> to <CountUp value={max * rate} format={(n) => inr(Math.round(n))} />
+                </b>{' '}
+                at {inr(rate)} an hour.
               </>
             ) : (
               <>Add your hourly rate to see this in rupees.</>
@@ -489,7 +551,7 @@ function Summary({
             </label>
           </span>
         </div>
-        <div className="meter" aria-hidden="true">
+        <div className={`meter${w.count > 0 ? ' trying' : ''}`} aria-hidden="true">
           <div className="meter-range" style={{ left: `${(min / scale) * 100}%`, width: `${Math.max(1, ((max - min) / scale) * 100)}%` }} />
           {w.count > 0 && <div className="meter-what" style={{ left: `${(wMin / scale) * 100}%`, width: `${Math.max(1, ((wMax - wMin) / scale) * 100)}%` }} />}
         </div>
@@ -514,13 +576,15 @@ function Summary({
         )}
       </div>
       <div className="sum-side">
-        <div className="fact">
-          <span className="fact-n">{ratio >= 1.05 ? `${ratio.toFixed(1)}×` : '1×'}</span>
+        <div className="fact spot">
+          <span className="fact-n">{ratio >= 1.05 ? <CountUp value={ratio} format={(n) => `${n.toFixed(1)}×`} /> : '1×'}</span>
           <span>{ratio >= 1.05 ? <>between the smallest and biggest version of this job. Quoting now is a guess.</> : <>The range is tight enough to quote.</>}</span>
         </div>
         {r.driver && (
-          <div className="fact">
-            <span className="fact-n">{atPace(r.driver.hours.max - r.driver.hours.min, pace)} h</span>
+          <div className="fact spot">
+            <span className="fact-n">
+              <CountUp value={atPace(r.driver.hours.max - r.driver.hours.min, pace)} /> h
+            </span>
             <span>
               hang on one question: <b>{r.driver.dimension.label.toLowerCase()}</b>.
             </span>
@@ -528,7 +592,9 @@ function Summary({
         )}
         {top > 0 && (
           <button className="fact cta" onClick={onAsk}>
-            <span className="fact-n">−{cut} h</span>
+            <span className="fact-n">
+              −<CountUp value={cut} /> h
+            </span>
             <span>
               if the client answers your top {top} question{top > 1 ? 's' : ''}. <u>Ask them now →</u>
             </span>
@@ -728,7 +794,7 @@ function PointCard({
   const h = (n: number) => atPace(n, pace);
   const source = p.source === 'client-answered' ? 'the client answered your link' : p.source === 'client-told-me' ? 'the client told you' : null;
   return (
-    <article id={`pt-${p.dimId}`} className={`point ${w.cls} ${focused ? 'focus' : ''}`}>
+    <article id={`pt-${p.dimId}`} className={`point spot reveal ${w.cls} ${focused ? 'focus' : ''}`}>
       <header>
         <h4>{p.dimension.label}</h4>
         {hours && open && (
@@ -875,7 +941,7 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
         <p className="muted">Ordered by how many hours each answer settles. Budget and launch date are always near the top, because they decide what’s possible.</p>
         <ol className="qs">
           {qs.map((q) => (
-            <li key={q.dimId}>
+            <li key={q.dimId} className="reveal">
               <div className="q">
                 <span>{q.text}</span>
                 <span className={`badge ${q.forced ? 'b2' : ''}`}>{q.forced ? 'always ask' : `settles up to ${atPace(q.hoursRemoved, prefs.pace)} h`}</span>
@@ -895,7 +961,7 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
         {r.questions.length > qs.length && <p className="muted small">{r.questions.length - qs.length} smaller questions are left out to keep this short.</p>}
       </section>
       <section className="send">
-        <div className="card pad hero-card">
+        <div className="card pad hero-card spot reveal">
           <span className="new">New</span>
           <h3>Let the client answer with taps</h3>
           <p>
@@ -1015,7 +1081,7 @@ function PackagesStep({
       ) : (
         <div className="pk-grid">
           {pk.map((p) => (
-            <section key={p.name} className={`card package ${p.name === 'Standard' ? 'mid' : ''}`}>
+            <section key={p.name} className={`card package spot tilt reveal ${p.name === 'Standard' ? 'mid' : ''}`}>
               {p.name === 'Standard' && <span className="ribbon">The middle path</span>}
               <h4>{p.name}</h4>
               <p className="muted small">{blurbs[p.name]}</p>
@@ -1165,7 +1231,9 @@ function ClientPage({ payload }: { payload: AskPayload | null }) {
   if (done)
     return (
       <div className="client">
-        <div className="client-card card pad">
+        <Aurora />
+        <div className="client-card card pad done-card">
+          <div className="done-check" aria-hidden="true">✓</div>
           <h1>Thank you! One last step</h1>
           <p>Send this link back to {who}. It carries your answers, so they can prepare an accurate price.</p>
           <div className="row">
@@ -1185,6 +1253,7 @@ function ClientPage({ payload }: { payload: AskPayload | null }) {
     );
   return (
     <div className="client">
+      <Aurora />
       <div className="client-card card pad">
         <p className="eyebrow">A few quick questions about your project</p>
         <h1>{payload.from ? `${payload.from} would like to check a few details` : 'Help us give you an accurate price'}</h1>
