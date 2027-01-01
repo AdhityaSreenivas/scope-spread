@@ -494,3 +494,7 @@ footer { color: var(--muted); }
 .topnav button { white-space: nowrap; }
 @media (max-width: 560px) { .topnav button { padding: 7px 11px; font-size: 13px; } .top .brand em { display: none; } }
 .pill-float { z-index: 60 !important; }
+.cq { background: linear-gradient(180deg, #fbfaff, #fff); border: 1px solid #ece9f7; border-radius: 16px; padding: 16px; transition: border-color .25s, box-shadow .25s; }
+.cq:focus-within, .cq:hover { border-color: #d9cffd; box-shadow: 0 10px 24px -16px rgba(139,92,255,.45); }
+.cq legend { float: left; width: 100%; padding: 0; margin: 0 0 12px; display: flex; gap: 10px; align-items: flex-start; }
+.cq legend + * { clear: both; }
