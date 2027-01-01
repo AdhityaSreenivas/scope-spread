@@ -228,7 +228,8 @@ footer { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: center;
   .work { padding: 0; } .card { box-shadow: none; border: 0; }
   .tbl .cell { border: 0; }
 }
-.pill-float { position: fixed; bottom: 18px; right: 18px; z-index: 6; background: var(--brand); color: #fff; padding: 10px 16px; border-radius: 999px; box-shadow: 0 10px 30px rgba(15,42,71,.3); display: flex; gap: 6px; align-items: center; font-size: 14px; }
+.pill-float { position: fixed; bottom: 18px; right: 18px; z-index: 6; background: var(--brand); color: #fff; padding: 10px 16px; border-radius: 999px; box-shadow: 0 10px 30px rgba(15,42,71,.3); display: flex; gap: 6px; align-items: center; font-size: 14px; opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .2s, transform .2s; }
+.pill-float.show { opacity: 1; transform: none; }
 .pill-float span { opacity: .8; } .pill-float b { color: #ffc76b; } .pill-float b.wf { color: #fff; }
 .pill-float .sep { width: 1px; height: 16px; background: rgba(255,255,255,.3); margin: 0 4px; opacity: 1; }
 .pill-float .rs { opacity: 1; background: rgba(255,255,255,.14); border-radius: 999px; padding: 2px 8px; margin-left: 4px; }

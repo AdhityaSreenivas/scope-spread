@@ -436,8 +436,18 @@ function Summary({
   const top = Math.min(3, r.questions.filter((q) => q.hoursRemoved > 0).length);
   const cut = atPace(narrowedBy(r, top), pace);
   const ratio = min > 0 ? max / min : 0;
+  // The floating pill only shows once the summary has scrolled out of view, so it never covers it.
+  const ref = useRef<HTMLElement | null>(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting), { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
   return (
-    <section className="summary card">
+    <section className="summary card" ref={ref}>
       <div className="sum-main">
         <p className="eyebrow">
           {r.type.label} request · {open === 0 ? 'everything that changes the price is settled' : `${open} things still open`}
@@ -525,7 +535,7 @@ function Summary({
           </button>
         )}
       </div>
-      <div className="pill-float" aria-hidden="true">
+      <div className={`pill-float${away ? ' show' : ''}`} aria-hidden="true">
         <span>Range</span> <b>{min}–{max} h</b>
         {w.count > 0 && (
           <>
