@@ -743,7 +743,8 @@ textarea:focus { border-color: var(--violet); box-shadow: 0 0 0 5px rgba(123,60,
 .copt.on { background: var(--lime) padding-box; border: 2px solid var(--night); }
 .copt.on::after { color: var(--night); }
 .done-check { background: var(--lime); color: var(--night); }
-footer { background: var(--night); color: #b9b1d6; padding: 26px 24px; }
+footer { background: var(--night); color: #b9b1d6; padding: 26px 24px 84px; }
+footer .link, footer button { color: var(--lime, #c6ff3a); }
 
 .calm .ch { animation: none; opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) {
