@@ -789,3 +789,11 @@ label.own-row { grid-template-columns: 1fr 56px auto; }
   .tbl.bd th:nth-child(2), .tbl.bd td:nth-child(2) { display: none; }
 }
 @media print { .breakdown, .appr .row { display: none; } }
+html, body { overflow-x: clip; }
+@media (max-width: 640px) {
+  .tbl.dlv thead { display: none; }
+  .tbl.dlv, .tbl.dlv tbody, .tbl.dlv tr, .tbl.dlv td { display: block; width: 100%; }
+  .tbl.dlv tr { padding: 10px 0; border-bottom: 1px dashed rgba(127,127,127,.4); }
+  .tbl.dlv td { border: 0; padding: 2px 0; }
+  .tbl.dlv td[data-l]::before { content: attr(data-l) ': '; font-weight: 600; }
+}

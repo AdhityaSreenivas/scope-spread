@@ -251,7 +251,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
           <div>
             <strong>Your client sent their answers.</strong>{' '}
             {r && r.type.id === incoming.type
-              ? `They answered ${Object.keys(incoming.answers).length} questions about this ${r.type.label.toLowerCase()} request.`
+              ? `They answered ${r.points.filter((p) => incoming.answers[p.dimId]).length} questions about this ${r.type.label.toLowerCase()} request.`
               : 'Open the request you sent the questions for, in this browser, then apply them.'}
           </div>
           <div className="row">
@@ -798,7 +798,7 @@ function RangeBreakdown({
       </summary>
       <p className="muted small">
         Each row is one decision. Agreed decisions count their agreed answer; open ones count from their smallest to their biggest answer. The bar shows how much
-        of the gap between the smallest and biggest job each open decision causes.{pace !== 1 ? ` All hours are scaled by your pace (${pace}×).` : ''}
+        of the gap between the smallest and biggest job each decision causes.{pace !== 1 ? ` All hours are scaled by your pace (${pace}×).` : ''}
       </p>
       <table className="tbl bd">
         <thead>
@@ -1514,10 +1514,10 @@ function BriefStep({
                     <br />
                     <span className="small muted">{d.agreed ?? 'Decision needed'}</span>
                   </td>
-                  <td className="small">{d.doneWhen}</td>
-                  <td className="small">{d.who}</td>
-                  <td className="small">{d.waitsOn.join(', ') || 'Nothing'}</td>
-                  <td className="small">{d.due}</td>
+                  <td className="small" data-l="Done when">{d.doneWhen}</td>
+                  <td className="small" data-l="Who">{d.who}</td>
+                  <td className="small" data-l="Waits on">{d.waitsOn.join(', ') || 'Nothing'}</td>
+                  <td className="small" data-l="Due">{d.due}</td>
                 </tr>
               ))}
             </tbody>
