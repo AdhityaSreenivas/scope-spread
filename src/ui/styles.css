@@ -479,3 +479,14 @@ footer { color: var(--muted); }
   .reveal, .split .sw { opacity: 1 !important; transform: none !important; filter: none !important; }
 }
 @media print { .app::before, .aurora { display: none !important; } .summary { color: #000; background: #fff; } }
+
+/* v3 fixes */
+.summary { isolation: isolate; overflow: hidden; }
+.sum-glow { inset: -25%; background-repeat: no-repeat; animation: glowdrift 12s ease-in-out infinite alternate; }
+@keyframes glowdrift { from { transform: translate(0,0); } to { transform: translate(6%, 4%); filter: hue-rotate(-12deg); } }
+.spot > .new { position: absolute; z-index: 2; }
+.hero-card h3 { padding-right: 56px; }
+.meter-what { top: 5px; bottom: 5px; background: rgba(255,255,255,.95); box-shadow: 0 0 0 3px rgba(255,255,255,.18), 0 0 18px rgba(255,255,255,.5); }
+@media (prefers-reduced-motion: reduce) { .sum-glow { animation: none; } }
+.spot > .ribbon { position: absolute; z-index: 2; }
+.spot > .sum-glow, .spot > .aurora { position: absolute; }
