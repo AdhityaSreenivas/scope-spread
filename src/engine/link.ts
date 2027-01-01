@@ -1,8 +1,11 @@
 // The client answer link (improvement 1). No server: the questions travel inside the link itself,
 // and the client's answers travel back inside a second link. Nothing is stored anywhere.
 
+import { getType } from './effortTables';
+
 export interface AskQuestion {
   id: string; // dimension id
+  quote?: string; // the client's own words for a vague point, shown back to them
   text: string;
   options: Array<{ key: string; label: string }>; // empty = the client types an answer
 }
@@ -35,8 +38,24 @@ function fromB64Url(s: string): string {
 
 const MAX_TEXT = 300;
 
+/** Short links: only the question ids (and any quote) travel; the page rebuilds the wording from the effort table. */
 export function encodeAsk(p: AskPayload): string {
-  return toB64Url(JSON.stringify(p));
+  return toB64Url(JSON.stringify({ v: 2, t: p.type, f: p.from, q: p.questions.map((q) => (q.quote ? [q.id, q.quote] : [q.id])) }));
+}
+
+function rebuild(type: string, from: string, q: unknown[]): AskPayload | null {
+  const t = getType(type);
+  if (!t || t.id !== type) return null;
+  const questions: AskQuestion[] = [];
+  for (const entry of q.slice(0, 12)) {
+    if (!Array.isArray(entry)) continue;
+    const dim = t.dimensions.find((d) => d.id === String(entry[0]));
+    if (!dim) continue;
+    const quote = typeof entry[1] === 'string' ? entry[1].slice(0, 160) : undefined;
+    const text = quote && dim.kind === 'hours' ? `${dim.question.replace(/\?$/, '')} (you wrote "${quote}")?` : dim.question;
+    questions.push({ id: dim.id, quote, text, options: dim.kind === 'hours' ? dim.readings.map((r) => ({ key: r.key, label: r.label })) : [] });
+  }
+  return questions.length ? { v: 1, type: t.id, from: from.slice(0, 60), questions } : null;
 }
 
 export function encodeAnswers(p: AnswerPayload): string {
@@ -47,6 +66,7 @@ export function encodeAnswers(p: AnswerPayload): string {
 export function decodeAsk(s: string): AskPayload | null {
   try {
     const p = JSON.parse(fromB64Url(s));
+    if (p?.v === 2 && typeof p.t === 'string' && Array.isArray(p.q)) return rebuild(p.t, typeof p.f === 'string' ? p.f : '', p.q);
     if (p?.v !== 1 || !Array.isArray(p.questions) || typeof p.type !== 'string') return null;
     return {
       v: 1,

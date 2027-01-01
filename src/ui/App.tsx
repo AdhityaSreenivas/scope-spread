@@ -841,7 +841,11 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
       v: 1,
       type: r.type.id,
       from: prefs.from.trim(),
-      questions: qs.map((q) => ({ id: q.dimId, text: q.text, options: q.options.map((o) => ({ key: o.key, label: o.label })) })),
+      questions: qs.map((q) => {
+        const pt = r.points.find((x) => x.dimId === q.dimId);
+        const quote = pt && pt.label === 'Unclear' && pt.quote ? pt.quote.text : undefined;
+        return { id: q.dimId, quote, text: q.text, options: q.options.map((o) => ({ key: o.key, label: o.label })) };
+      }),
     };
     const url = `${window.location.origin}${window.location.pathname}#ask=${encodeAsk(payload)}`;
     setLink(url);

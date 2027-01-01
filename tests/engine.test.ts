@@ -132,8 +132,14 @@ describe('try an answer, packages and pace', () => {
 
 describe('client answer link', () => {
   it('questions and answers survive the round trip, including Hindi text', () => {
-    const ask = { v: 1 as const, type: 'store', from: 'Adhitya', questions: [{ id: 'platform', text: 'Ready builder or from scratch?', options: [{ key: 'builder', label: 'Ready builder' }] }] };
-    expect(decodeAsk(encodeAsk(ask))).toEqual(ask);
+    const ask = { v: 1 as const, type: 'store', from: 'Adhitya', questions: [{ id: 'returns', quote: 'something for returns', text: 'x', options: [] }, { id: 'budget', text: 'y', options: [] }] };
+    const code = encodeAsk(ask);
+    expect(code.length).toBeLessThan(160); // short enough to send anywhere
+    const back = decodeAsk(code)!;
+    expect(back.from).toBe('Adhitya');
+    expect(back.questions[0].text).toBe('What should returns include (you wrote "something for returns")?');
+    expect(back.questions[0].options.map((o) => o.key)).toEqual(['policy', 'form', 'full']);
+    expect(back.questions[1].options).toEqual([]);
     const ans = { v: 1 as const, type: 'store', answers: { platform: { key: 'builder' }, budget: { text: '₹20,000 तक' } } };
     expect(decodeAnswers(encodeAnswers(ans))).toEqual(ans);
   });
