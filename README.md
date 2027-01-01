@@ -30,6 +30,12 @@ request ─► A Segment ─► B Read (rules) ─► C Resolve ─► D Gaps �
 
 Hour ranges are the team's own starting estimates for one freelancer, not measured data.
 
+## Named improvements
+
+1. **Client answer link**: not built yet. Questions copy as lettered options the client can answer in chat ("1A, 2B").
+2. **Hindi and Hinglish requests**: not built yet.
+3. **Personal effort table and rupee range**: first part shipped. Enter your hourly rate and the spread also shows in rupees; the rate stays in this browser. Editing the hours per row is not built yet.
+
 ## Privacy
 
 Everything runs in the browser. The request is never sent to a server. The draft is kept in this browser's local storage until you press Clear.

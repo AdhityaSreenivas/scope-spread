@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { segment, resolvePointer } from '../src/engine/segment';
 import { getType, detectType } from '../src/engine/effortTables';
-import { review } from '../src/engine/review';
+import { review, rupeeRange } from '../src/engine/review';
 import { buildBrief, questionsText } from '../src/engine/brief';
 import { SAMPLES } from '../src/samples';
 
@@ -89,4 +89,15 @@ describe('every sample', () => {
       for (const row of buildBrief(r)) if (!row.confirmed) expect(row.value.startsWith('To be confirmed')).toBe(true);
     });
   }
+});
+
+describe('rupee range', () => {
+  it('turns the hour spread into rupees at the user rate, Indian grouping', () => {
+    expect(rupeeRange({ min: 23, max: 154 }, 500)).toEqual({ min: '₹11,500', max: '₹77,000' });
+    expect(rupeeRange({ min: 200, max: 400 }, 800)).toEqual({ min: '₹1,60,000', max: '₹3,20,000' });
+  });
+  it('shows nothing without a real rate', () => {
+    expect(rupeeRange({ min: 23, max: 154 }, 0)).toBeNull();
+    expect(rupeeRange({ min: 23, max: 154 }, NaN)).toBeNull();
+  });
 });

@@ -184,3 +184,10 @@ function questionText(p: Point): string {
 export function pointerLabel(q: ResolvedQuote | null): string {
   return q ? formatPointer(q.pointer) : 'effort table';
 }
+
+/** Improvement 3 (first part): the spread in rupees at the freelancer's own hourly rate. */
+export function rupeeRange(spread: { min: number; max: number }, rate: number): { min: string; max: string } | null {
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  const fmt = (n: number) => `₹${Math.round(n * rate).toLocaleString('en-IN')}`;
+  return { min: fmt(spread.min), max: fmt(spread.max) };
+}

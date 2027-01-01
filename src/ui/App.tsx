@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PROJECT_TYPES, detectType, getType } from '../engine/effortTables';
-import { Label, Override, Point, review } from '../engine/review';
+import { Label, Override, Point, review, rupeeRange } from '../engine/review';
 import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
 import { formatPointer } from '../engine/segment';
 import { SAMPLES } from '../samples';
@@ -216,7 +216,7 @@ export default function App() {
         </section>
       </main>
       <footer>
-        Hour ranges are our starting estimates for a solo freelancer, not a quote. Built for CodeAtScale 2026, Round 2.
+        Hour ranges are our starting estimates for a solo freelancer, not a quote. Built by team OnePeace for CodeAtScale 2026, final round.
       </footer>
       {toast && (
         <div className="toast" role="status">
@@ -302,6 +302,7 @@ function ReviewView({
           <span>0 h</span>
           <span>{scale} h</span>
         </div>
+        <RateLine min={r.spread.min} max={r.spread.max} />
         {r.driver ? (
           <p className="small">
             Biggest driver: <strong>{r.driver.dimension.label}</strong> ({r.driver.hours.max - r.driver.hours.min} h apart).
@@ -616,6 +617,53 @@ function HowView() {
         Hour ranges are the team's own starting estimates for one freelancer, not measured data. Vague words come from a reviewed
         list. Source code and tests are in the project repository.
       </p>
+    </div>
+  );
+}
+
+const RATE_KEY = 'scope-spread:rate:v1';
+
+/** The spread in rupees at the user's own hourly rate. The rate stays in this browser. */
+function RateLine({ min, max }: { min: number; max: number }) {
+  const [rate, setRate] = useState<string>(() => {
+    try {
+      return localStorage.getItem(RATE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    try {
+      if (rate) localStorage.setItem(RATE_KEY, rate);
+      else localStorage.removeItem(RATE_KEY);
+    } catch {
+      /* storage blocked: keep the rate for this visit only */
+    }
+  }, [rate]);
+  const range = rupeeRange({ min, max }, Number(rate));
+  return (
+    <div className="rate small">
+      <label>
+        Your hourly rate (₹){' '}
+        <input
+          type="number"
+          min={1}
+          step={50}
+          inputMode="numeric"
+          value={rate}
+          placeholder="e.g. 500"
+          onChange={(e) => setRate(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+          aria-label="Your hourly rate in rupees"
+        />
+      </label>
+      {range ? (
+        <span>
+          {' '}
+          = <strong>{range.min} to {range.max}</strong> at your rate
+        </span>
+      ) : (
+        <span className="muted"> Add your rate to see the spread in rupees.</span>
+      )}
     </div>
   );
 }
