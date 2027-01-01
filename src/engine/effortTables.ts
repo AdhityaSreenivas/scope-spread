@@ -42,10 +42,11 @@ const budget: Dimension = {
   kind: 'money',
   briefField: 'Budget',
   question: 'What is the most you would like to spend?',
-  touch: [/\bbudget\b/i, /₹\s?\d/, /\brs\.?\s?\d/i, /\binr\b/i, /\b\d+(\.\d+)?\s?(k|lakh|lakhs|rupees)\b/i, /\b(cost|price|afford|cheap|pay you)\b/i],
+  touch: [/\bbudget\b/i, /बजट/u, /₹\s?\d/, /\brs\.?\s?\d/i, /\binr\b/i, /\b\d+(\.\d+)?\s?(k|lakh|lakhs|rupees)\b/i, /\b(cost|price|afford|cheap|pay you)\b/i],
   settle: [
     { reading: 'stated', pattern: /\b(budget|spend|cost|pay you)\b[^.]{0,30}?((₹|\brs\.?|\binr)\s?\d[\d,.]*\s?(k|lakh|lakhs)?|\b\d[\d,.]*\s?(k|lakh|lakhs|rupees|inr)\b)/i },
     { reading: 'stated', pattern: /((₹|\brs\.?|\binr)\s?\d[\d,.]*\s?(k|lakh|lakhs)?|\b\d[\d,.]*\s?(k|lakh|lakhs|rupees|inr)\b)[^.]{0,20}?\bbudget\b/i },
+    { reading: 'stated', pattern: /(बजट|budget)[^।.]{0,20}?\d[\d,.]*\s?(रुपये|रुपए|हज़ार|हजार|लाख|k\b)/iu },
   ],
   readings: [{ key: 'stated', label: 'A fixed amount', min: 0, max: 0 }],
 };
@@ -56,11 +57,11 @@ const launch: Dimension = {
   kind: 'time',
   briefField: 'Launch date',
   question: 'By what date must it be live?',
-  touch: [/\b(deadline|launch|go live|live|ready)\b/i, /\bbefore\b/i, /\bnext (week|month)\b/i, /\b(asap|urgent|urgently|soon|quickly|quick)\b/i, /\bby (mon|tues|wednes|thurs|fri|satur|sun)day\b/i],
+  touch: [/\b(deadline|launch|go live|live|ready)\b/i, /(?<![\p{L}\p{M}])(जल्दी|तुरंत|डेडलाइन|लॉन्च)(?![\p{L}\p{M}])/u, /\bbefore\b/i, /\bnext (week|month)\b/i, /\b(asap|urgent|urgently|soon|quickly|quick)\b/i, /\bby (mon|tues|wednes|thurs|fri|satur|sun)day\b/i],
   settle: [
     {
       reading: 'dated',
-      pattern: /\b\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(st|nd|rd|th)?\b|\b\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?\b/i,
+      pattern: /\b\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(st|nd|rd|th)?\b|\b\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?\b|\d{1,2}\s*(जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)/iu,
     },
   ],
   readings: [{ key: 'dated', label: 'A fixed date', min: 0, max: 0 }],

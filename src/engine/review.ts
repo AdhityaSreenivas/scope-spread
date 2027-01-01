@@ -19,6 +19,7 @@ export interface Point {
   reading: Reading | null; // the reading the wording settles, if any
   vague: VagueHit[]; // vague words inside the quote
   note?: string; // the user's note for "client told me"
+  issue?: string; // why a settling phrase still is not Confirmed (two values, a change of mind, not sure)
   hours: { min: number; max: number };
   dimension: Dimension;
 }
@@ -79,20 +80,84 @@ function firstMatch(request: string, patterns: RegExp[]): { start: number; end: 
   return best;
 }
 
+/** Words that say the client has not decided yet. A point with one of these is never Confirmed. */
+export const UNSURE =
+  /\b(don'?t know|do not know|not sure|unsure|maybe|perhaps|probably|will (check|confirm|let you know|decide)|let me (check|think|confirm)|tbd|to be decided|not decided|undecided|no idea|depends|either|pata nahi|dekhte hain|baad mein)\b|(?<![\p{L}\p{M}])(शायद|पता नहीं|बाद में)(?![\p{L}\p{M}])/iu;
+
+/** "Not", "no" or "don't need" just before the words, as in "we don't need online payment". */
+export function negated(text: string, at: number): boolean {
+  const clause = text.slice(Math.max(0, at - 30), at).split(/[,;.!?।]/).pop() ?? '';
+  if (/\b(no|not) (later|more) than\s*$/i.test(clause)) return false;
+  return /\b(not|no|never|don'?t|doesn'?t|won'?t|without|nahi|nahin)\b[^,;]{0,16}$/i.test(clause) || /(नहीं|मत)\s*$/u.test(clause);
+}
+
+/** A later sentence that takes something back ("Actually, only cash on delivery"). */
+const CHANGE_OF_MIND = /\b(actually|instead|rather|on second thought|change of plan|correction|no wait|scratch that)\b/i;
+
+interface Hit {
+  reading: string;
+  start: number;
+  end: number;
+}
+
+function settleHits(request: string, dim: Dimension): Hit[] {
+  const hits: Hit[] = [];
+  for (const s of dim.settle) {
+    const re = new RegExp(s.pattern.source, s.pattern.flags.includes('g') ? s.pattern.flags : s.pattern.flags + 'g');
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(request))) {
+      if (!m[0].length) { re.lastIndex++; continue; }
+      if (negated(request, m.index)) continue;
+      const h = { reading: s.reading, start: m.index, end: m.index + m[0].length };
+      // A shorter hit inside a longer one ("online payment" inside "online payment and COD") is the same point.
+      if (hits.some((x) => h.start >= x.start && h.end <= x.end)) continue;
+      hits.push(h);
+    }
+  }
+  return hits.sort((a, b) => a.start - b.start);
+}
+
+const norm = (t: string) => t.toLowerCase().replace(/[\s,.]+/g, '');
+/** Every amount of money written in the text, for spotting two different budgets. */
+const MONEY_ALL = /(₹|\brs\.?|\binr)\s?\d[\d,.]*\s?(k|lakh|lakhs)?|\b\d[\d,.]*\s?(k|lakh|lakhs|rupees|inr)\b|\d[\d,.]*\s?(रुपये|रुपए|हज़ार|हजार|लाख)/giu;
+
+/** Why a settling phrase still cannot be Confirmed, or null if it can. */
+function conflictFor(request: string, sentences: Sentence[], dim: Dimension, hits: Hit[]): string | null {
+  if (dim.kind === 'money') {
+    const amounts = [...request.matchAll(MONEY_ALL)].map((m) => m[0]);
+    const distinct = [...new Map(amounts.map((a) => [norm(a).replace(/^(rs|inr|₹)/, ''), a.trim()])).values()];
+    if (distinct.length > 1) return `two different amounts: ${distinct.slice(0, 3).map((v) => `"${v}"`).join(' and ')}`;
+  } else if (dim.kind !== 'hours') {
+    const vals = [...new Set(hits.map((h) => norm(request.slice(h.start, h.end))))];
+    if (vals.length > 1) return `two different dates: ${[...new Map(hits.map((h) => [norm(request.slice(h.start, h.end)), request.slice(h.start, h.end)])).values()].slice(0, 3).map((v) => `"${v}"`).join(' and ')}`;
+  } else if (new Set(hits.map((h) => h.reading)).size > 1) return 'the message says two different things';
+  // A later sentence about the same decision that changes its mind.
+  const first = hits[0];
+  const firstSentence = sentences.find((s) => first.start >= s.start && first.start < s.end)?.index ?? 0;
+  for (const s of sentences) {
+    if (s.index <= firstSentence || !CHANGE_OF_MIND.test(s.text)) continue;
+    if (dim.touch.some((re) => new RegExp(re.source, re.flags.replace('g', '')).test(s.text))) return `the client changes their mind: "${s.text}"`;
+  }
+  return null;
+}
+
 function classify(request: string, sentences: Sentence[], dim: Dimension): Omit<Point, 'dimension'> {
   const base = { dimId: dim.id, dimLabel: dim.label };
-  // A settling phrase wins over a bare mention.
-  for (const s of dim.settle) {
-    const m = new RegExp(s.pattern.source, s.pattern.flags.replace('g', '')).exec(request);
-    if (!m) continue;
-    const quote = clauseQuote(request, sentences, m.index, m.index + m[0].length);
-    if (!quote) continue;
-    const reading = dim.readings.find((r) => r.key === s.reading) ?? null;
-    const vague = findVague(request, quote.start, quote.end);
-    if (vague.length === 0 && reading) {
-      return { ...base, label: 'Confirmed', source: 'request', quote, reading, vague, hours: { min: reading.min, max: reading.max } };
+  // A settling phrase wins over a bare mention. Negated phrases never settle anything.
+  const hits = settleHits(request, dim);
+  if (hits.length) {
+    const h = hits[0];
+    const quote = clauseQuote(request, sentences, h.start, h.end);
+    if (quote) {
+      const reading = dim.readings.find((r) => r.key === h.reading) ?? null;
+      const vague = findVague(request, quote.start, quote.end);
+      const conflict = conflictFor(request, sentences, dim, hits);
+      const unsure = UNSURE.test(quote.text);
+      if (vague.length === 0 && reading && !conflict && !unsure) {
+        return { ...base, label: 'Confirmed', source: 'request', quote, reading, vague, hours: { min: reading.min, max: reading.max } };
+      }
+      return { ...base, label: 'Unclear', source: 'request', quote, reading: null, vague, issue: conflict ?? (unsure ? 'the client is not sure yet' : undefined), hours: rangeOf(dim.readings) };
     }
-    return { ...base, label: 'Unclear', source: 'request', quote, reading: null, vague, hours: rangeOf(dim.readings) };
   }
   const touched = firstMatch(request, dim.touch);
   if (touched) {
@@ -180,6 +245,24 @@ function questionText(p: Point): string {
     return `${p.dimension.question.replace(/\?$/, '')} (you wrote "${p.quote.text}")?`;
   }
   return p.dimension.question;
+}
+
+/**
+ * A typed answer from the client link, for budget or launch date. It only counts when it names an amount or a date,
+ * with no vague or unsure words and no second value. Otherwise it stays Unclear for the freelancer to read.
+ */
+export function judgeFreeAnswer(dim: Dimension, text: string): { ok: boolean; why: string } {
+  if (UNSURE.test(text)) return { ok: false, why: 'the client is not sure yet' };
+  const vague = findVague(text);
+  if (vague.length) return { ok: false, why: `vague: "${vague[0].text}" (${vague[0].why})` };
+  // The question already asks for the budget, so a bare amount ("Rs 25,000") is an answer.
+  const hits =
+    dim.kind === 'money'
+      ? [...text.matchAll(new RegExp(MONEY_ALL.source, MONEY_ALL.flags))].filter((m) => !negated(text, m.index ?? 0)).map((m) => ({ reading: dim.readings[0].key, start: m.index ?? 0, end: (m.index ?? 0) + m[0].length }))
+      : settleHits(text, dim);
+  if (!hits.length) return { ok: false, why: dim.kind === 'money' ? 'no amount given' : dim.kind === 'time' ? 'no date given' : 'not settled' };
+  if (dim.kind !== 'hours' && new Set(hits.map((h) => norm(text.slice(h.start, h.end)))).size > 1) return { ok: false, why: 'two different values' };
+  return { ok: true, why: '' };
 }
 
 export function pointerLabel(q: ResolvedQuote | null): string {

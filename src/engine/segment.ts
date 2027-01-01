@@ -25,7 +25,7 @@ function splitSentences(text: string): Array<{ start: number; end: number }> {
       out.push({ start: s.index, end: s.index + s.segment.length });
     }
   } else {
-    const re = /[^.!?\n]+[.!?]*\s*/g;
+    const re = /[^.!?।\n]+[.!?।]*\s*/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) out.push({ start: m.index, end: m.index + m[0].length });
   }
@@ -34,7 +34,7 @@ function splitSentences(text: string): Array<{ start: number; end: number }> {
   for (const r of out) {
     let cursor = r.start;
     const chunk = text.slice(r.start, r.end);
-    const re = /\n+/g;
+    const re = /\n+|।\s*/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(chunk))) {
       const cut = r.start + m.index + m[0].length;
@@ -48,7 +48,7 @@ function splitSentences(text: string): Array<{ start: number; end: number }> {
 
 function splitWords(text: string, offset: number): Word[] {
   const words: Word[] = [];
-  const re = /[\p{L}\p{N}₹$][\p{L}\p{N}'’.,:/₹$%-]*[\p{L}\p{N}%]|[\p{L}\p{N}₹$]/gu;
+  const re = /[\p{L}\p{N}₹$][\p{L}\p{M}\p{N}'’.,:/₹$%-]*[\p{L}\p{M}\p{N}%]|[\p{L}\p{N}₹$]\p{M}*/gu;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     let w = m[0];

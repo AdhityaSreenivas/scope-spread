@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PROJECT_TYPES, detectType, getType } from '../engine/effortTables';
-import { Label, Override, Point, Review, atPace, narrowedBy, packages, review, whatIfSpread } from '../engine/review';
-import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
+import { Label, Override, Point, Review, atPace, judgeFreeAnswer, narrowedBy, packages, review, whatIfSpread } from '../engine/review';
+import { Approval, HourEdits, approvalSnapshot, breakdown, changedSinceApproval, changesSinceRequest, deliverables, editedCount, projectMarkdown, withHourEdits } from '../engine/project';
+import { briefMarkdown, buildBrief, questionsText } from '../engine/brief';
 import { AnswerPayload, AskPayload, decodeAnswers, decodeAsk, encodeAnswers, encodeAsk } from '../engine/link';
 import { SAMPLES } from '../samples';
 import { Aurora, CountUp, HourStack, SplitChars, useGlobalFx, useScrollProgress } from './fx';
@@ -25,11 +26,13 @@ interface Draft {
   overrides: Record<string, Override>;
   briefEdits: Record<string, string>;
   assumed: Record<string, string>;
+  approval?: Approval | null;
 }
 interface Prefs {
   rate: string;
   pace: number;
   from: string;
+  hours?: Record<string, HourEdits>; // the freelancer's own hour estimates, per project type
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -48,7 +51,7 @@ function save(key: string, value: unknown) {
     /* storage full or blocked: the app still works */
   }
 }
-const EMPTY: Draft = { request: '', typeId: null, overrides: {}, briefEdits: {}, assumed: {} };
+const EMPTY: Draft = { request: '', typeId: null, overrides: {}, briefEdits: {}, assumed: {}, approval: null };
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const wa = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -93,17 +96,27 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
   const [overrides, setOverrides] = useState<Record<string, Override>>(initial.overrides);
   const [briefEdits, setBriefEdits] = useState<Record<string, string>>(initial.briefEdits);
   const [assumed, setAssumed] = useState<Record<string, string>>(initial.assumed);
+  const [approval, setApproval] = useState<Approval | null>(initial.approval ?? null);
   const [step, setStep] = useState<Step>('read');
   const [view, setView] = useState<'work' | 'how' | 'home'>('work');
   const [editing, setEditing] = useState(false);
   const [toast, setToast] = useState('');
   const timer = useRef<number | undefined>(undefined);
 
-  const type = useMemo(() => (typeId ? getType(typeId) : detectType(request)), [typeId, request]);
+  const baseType = useMemo(() => (typeId ? getType(typeId) : detectType(request)), [typeId, request]);
+  const hourEdits = prefs.hours?.[baseType.id];
+  const type = useMemo(() => withHourEdits(baseType, hourEdits), [baseType, hourEdits]);
   const r = useMemo(() => (request.trim() ? review(request, type, overrides) : null), [request, type, overrides]);
+  const original = useMemo(() => (request.trim() ? review(request, type, {}) : null), [request, type]);
+  function setHourEdits(e: HourEdits | null) {
+    const all = { ...(prefs.hours ?? {}) };
+    if (e && editedCount(e)) all[baseType.id] = e;
+    else delete all[baseType.id];
+    setPrefs({ ...prefs, hours: all });
+  }
   const rate = Number(prefs.rate);
 
-  useEffect(() => save(STORE_KEY, { request, typeId, overrides, briefEdits, assumed }), [request, typeId, overrides, briefEdits, assumed]);
+  useEffect(() => save(STORE_KEY, { request, typeId, overrides, briefEdits, assumed, approval }), [request, typeId, overrides, briefEdits, assumed, approval]);
   useEffect(() => save(PREFS_KEY, prefs), [prefs]);
 
   function say(msg: string) {
@@ -124,6 +137,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
     setOverrides({});
     setBriefEdits({});
     setAssumed({});
+    setApproval(null);
     setTypeId(null);
     setStep('read');
     setView('work');
@@ -136,6 +150,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
     setOverrides({});
     setBriefEdits({});
     setAssumed({});
+    setApproval(null);
     setTypeId(null);
     setView('work');
     try {
@@ -169,25 +184,36 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
     if (!incoming || !r) return;
     const next = { ...overrides };
     let n = 0;
+    let held = 0;
+    // Only questions this project type has are read; anything else in the link is ignored.
     for (const p of r.points) {
       const a = incoming.answers[p.dimId];
       if (!a) continue;
+      const text = a.text?.trim();
       if (a.key && p.dimension.readings.some((x) => x.key === a.key)) {
-        next[p.dimId] = { label: 'Confirmed', readingKey: a.key, note: a.text ? `client wrote: ${a.text}` : undefined, via: 'link' };
+        next[p.dimId] = { label: 'Confirmed', readingKey: a.key, note: text ? `client wrote: ${text}` : undefined, via: 'link' };
         n++;
-      } else if (a.text && p.dimension.kind !== 'hours') {
-        next[p.dimId] = { label: 'Confirmed', readingKey: p.dimension.readings[0].key, note: a.text, via: 'link' };
-        n++;
-      } else if (a.text) {
+      } else if (text && p.dimension.kind !== 'hours') {
+        // A typed budget or date only counts when it names one amount or date, with no "maybe" or "around".
+        const j = judgeFreeAnswer(p.dimension, text);
+        if (j.ok) {
+          next[p.dimId] = { label: 'Confirmed', readingKey: p.dimension.readings[0].key, note: text, via: 'link' };
+          n++;
+        } else {
+          next[p.dimId] = { label: 'Unclear', note: `Client wrote “${text}”, but ${j.why}. Read it and confirm by hand if it is settled.` };
+          held++;
+        }
+      } else if (text) {
         // A free answer to a multiple-choice question stays vague: the freelancer reads it and decides.
-        next[p.dimId] = { label: 'Unclear', note: `Client wrote: “${a.text}”` };
+        next[p.dimId] = { label: 'Unclear', note: `Client wrote: “${text}”` };
+        held++;
       }
     }
     setOverrides(next);
     setAssumed({});
     clearIncoming();
     setStep('read');
-    say(`${n} answer${n === 1 ? '' : 's'} from your client filled in`);
+    say(`${n} answer${n === 1 ? '' : 's'} filled in${held ? `, ${held} left for you to read` : ''}`);
   }
 
   return (
@@ -243,6 +269,18 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
 
       {view === 'how' ? (
         <HowItWorks
+          onWipe={() => {
+            startOver();
+            setPrefs({ rate: '', pace: 1, from: '' });
+            try {
+              Object.keys(localStorage)
+                .filter((k) => k.startsWith('scope-spread:'))
+                .forEach((k) => localStorage.removeItem(k));
+            } catch {
+              /* ignore */
+            }
+            say('Everything Scope Spread kept in this browser is deleted');
+          }}
           onTry={() => {
             setView('work');
             check(SAMPLES[0].text);
@@ -267,6 +305,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
       ) : (
         <main className="work">
           <Summary r={r} assumed={assumed} prefs={prefs} setPrefs={setPrefs} rate={rate} onAsk={() => setStep('ask')} clearAssumed={() => setAssumed({})} />
+          <RangeBreakdown r={r} pace={prefs.pace} base={baseType} edits={hourEdits} setEdits={setHourEdits} />
           <nav className="steps" aria-label="Steps" style={{ ['--k' as string]: ['read', 'ask', 'packages', 'brief'].indexOf(step) }}>
             <span className="steps-ind" aria-hidden="true" />
             {(
@@ -295,6 +334,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
                 setTypeId(id);
                 setOverrides({});
                 setAssumed({});
+                setApproval(null);
               }}
               onEdit={() => setEditing(true)}
               overrides={overrides}
@@ -306,13 +346,20 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
           )}
           {step === 'ask' && <AskStep r={r} prefs={prefs} setPrefs={setPrefs} copy={copy} />}
           {step === 'packages' && <PackagesStep r={r} rate={rate} pace={prefs.pace} copy={copy} setPrefs={setPrefs} prefs={prefs} />}
-          {step === 'brief' && <BriefStep r={r} edits={briefEdits} setEdits={setBriefEdits} copy={copy} pace={prefs.pace} />}
+          {step === 'brief' && (
+            <BriefStep r={r} original={original ?? r} edits={briefEdits} setEdits={setBriefEdits} copy={copy} pace={prefs.pace} approval={approval} setApproval={setApproval} />
+          )}
         </main>
       )}
 
       <footer>
         <span>Nothing you paste leaves this browser: no account, no server, no AI.</span>
-        <span>Hour ranges are starting estimates for one freelancer. Set your own pace and rate.</span>
+        <span>
+          Hour ranges are estimates, not measured hours. Set your own pace, rate and hours.{' '}
+          <button className="link" onClick={() => { setView('how'); window.scrollTo({ top: 0 }); }}>
+            Your data
+          </button>
+        </span>
         <span>Built by team OnePeace for CodeAtScale 2026.</span>
       </footer>
       {toast && (
@@ -716,6 +763,129 @@ function Summary({
   );
 }
 
+/* ---------------- How the range adds up ---------------- */
+
+function RangeBreakdown({
+  r,
+  pace,
+  base,
+  edits,
+  setEdits,
+}: {
+  r: Review;
+  pace: number;
+  base: import('../engine/effortTables').ProjectType;
+  edits?: HourEdits;
+  setEdits: (e: HourEdits | null) => void;
+}) {
+  const rows = breakdown(r);
+  const h = (n: number) => atPace(n, pace);
+  const n = editedCount(edits);
+  const cur = edits ?? { r: {} };
+  function setH(key: string, which: 'min' | 'max', v: string, def: { min: number; max: number }) {
+    const prev = cur.r[key] ?? def;
+    const num = Math.max(0, Math.min(999, Number(v.replace(/[^0-9]/g, '')) || 0));
+    setEdits({ ...cur, r: { ...cur.r, [key]: { ...prev, [which]: num } } });
+  }
+  return (
+    <details className="card pad breakdown">
+      <summary>
+        <b>How the {h(r.spread.min)}–{h(r.spread.max)} hours add up</b>
+        <span className="muted small">
+          {' '}
+          · estimates, not measured hours{n ? ` · ${n} of your own numbers in use` : ''}
+        </span>
+      </summary>
+      <p className="muted small">
+        Each row is one decision. Agreed decisions count their agreed answer; open ones count from their smallest to their biggest answer. The bar shows how much
+        of the gap between the smallest and biggest job each open decision causes.{pace !== 1 ? ` All hours are scaled by your pace (${pace}×).` : ''}
+      </p>
+      <table className="tbl bd">
+        <thead>
+          <tr>
+            <th>Decision</th>
+            <th>Counted as</th>
+            <th>Hours</th>
+            <th>Share of the gap</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label} className={row.status}>
+              <td>{row.label}</td>
+              <td className="small">{row.status === 'open' ? `Open: ${row.detail}` : row.detail}</td>
+              <td>{row.min === row.max ? `${h(row.min)} h` : `${h(row.min)}–${h(row.max)} h`}</td>
+              <td>
+                {row.share > 0 ? (
+                  <span className="sharebar" aria-label={`${Math.round(row.share * 100)} percent`}>
+                    <i style={{ width: `${Math.round(row.share * 100)}%` }} /> {Math.round(row.share * 100)}%
+                  </span>
+                ) : (
+                  <span className="muted small">none</span>
+                )}
+              </td>
+            </tr>
+          ))}
+          <tr className="total">
+            <td>Total</td>
+            <td />
+            <td>
+              {h(r.spread.min)}–{h(r.spread.max)} h
+            </td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+      <details className="own">
+        <summary>Use your own hours for {base.label.toLowerCase()} projects</summary>
+        <p className="muted small">
+          Our numbers are a starting point for one freelancer. Type the hours you usually take; they are saved in this browser and used for every{' '}
+          {base.label.toLowerCase()} request you check. Smallest is never allowed above biggest.
+        </p>
+        <div className="own-grid">
+          <label className="own-row">
+            <span>Setup every project needs</span>
+            <input
+              type="number"
+              min={0}
+              inputMode="numeric"
+              value={cur.base ?? base.baseHours}
+              onChange={(e) => setEdits({ ...cur, base: Math.max(0, Math.min(999, Number(e.target.value) || 0)) })}
+              aria-label="Setup hours"
+            />
+            <span className="muted small">h</span>
+          </label>
+          {base.dimensions
+            .filter((d) => d.kind === 'hours')
+            .map((d) => (
+              <fieldset key={d.id} className="own-dim">
+                <legend>{d.label}</legend>
+                {d.readings.map((rd) => {
+                  const key = `${d.id}:${rd.key}`;
+                  const v = cur.r[key] ?? { min: rd.min, max: rd.max };
+                  return (
+                    <div key={key} className={`own-row${cur.r[key] ? ' edited' : ''}`}>
+                      <span>{rd.label}</span>
+                      <input type="number" min={0} inputMode="numeric" value={v.min} onChange={(e) => setH(key, 'min', e.target.value, v)} aria-label={`${rd.label}, smallest hours`} />
+                      <span>–</span>
+                      <input type="number" min={0} inputMode="numeric" value={v.max} onChange={(e) => setH(key, 'max', e.target.value, v)} aria-label={`${rd.label}, biggest hours`} />
+                      <span className="muted small">h</span>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            ))}
+        </div>
+        {n > 0 && (
+          <button className="btn small" onClick={() => setEdits(null)}>
+            Go back to our starting numbers
+          </button>
+        )}
+      </details>
+    </details>
+  );
+}
+
 /* ---------------- Step 1: read ---------------- */
 
 function ReadStep({
@@ -909,9 +1079,10 @@ function PointCard({
       {p.quote && p.source === 'request' && <q className="quote">{p.quote.text}</q>}
       {p.label === 'Missing' && !p.note && <p className="why">The message doesn’t say. Depending on the answer, this is a small job or a big one.</p>}
       {p.vague.length > 0 && p.source === 'request' && <p className="why">Why it’s vague: {p.vague.map((v) => `“${v.text}” (${v.why})`).join(', ')}.</p>}
-      {p.label === 'Unclear' && !p.vague.length && p.source === 'request' && !p.note && (
+      {p.label === 'Unclear' && !p.vague.length && p.source === 'request' && !p.note && !p.issue && (
         <p className="why">It’s mentioned, but not which way. Each answer means a different amount of work.</p>
       )}
+      {p.issue && open && p.source === 'request' && <p className="why warn">Not settled yet: {p.issue}.</p>}
       {p.note && open && <p className="why">{p.note}</p>}
       {!open && p.reading && (
         <p className="agreed">
@@ -1013,6 +1184,7 @@ function PointCard({
 function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPrefs: (p: Prefs) => void; copy: (t: string, m?: string) => void }) {
   const qs = r.questions.slice(0, 7);
   const [link, setLink] = useState('');
+  const [withWords, setWithWords] = useState(true);
   const message = questionsText(r);
   function makeLink() {
     const payload: AskPayload = {
@@ -1021,7 +1193,7 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
       from: prefs.from.trim(),
       questions: qs.map((q) => {
         const pt = r.points.find((x) => x.dimId === q.dimId);
-        const quote = pt && pt.label === 'Unclear' && pt.quote ? pt.quote.text : undefined;
+        const quote = withWords && pt && pt.label === 'Unclear' && pt.quote ? pt.quote.text : undefined;
         return { id: q.dimId, quote, text: q.text, options: q.options.map((o) => ({ key: o.key, label: o.label })) };
       }),
     };
@@ -1074,6 +1246,17 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
             Sign the page as (optional)
             <input value={prefs.from} maxLength={60} placeholder="Your name or studio" onChange={(e) => setPrefs({ ...prefs, from: e.target.value })} />
           </label>
+          <label className="small check">
+            <input
+              type="checkbox"
+              checked={withWords}
+              onChange={(e) => {
+                setWithWords(e.target.checked);
+                setLink('');
+              }}
+            />{' '}
+            Show the client their own words next to a question
+          </label>
           <div className="row">
             <button className="btn primary" onClick={makeLink}>
               Create question link
@@ -1097,7 +1280,11 @@ function AskStep({ r, prefs, setPrefs, copy }: { r: Review; prefs: Prefs; setPre
               </a>
             </div>
           )}
-          <p className="muted tiny">The questions travel inside the link itself. Nothing is stored on a server, and the client never sees your hours or rate.</p>
+          <p className="muted tiny">
+            The questions travel inside the link itself. Nothing is stored on a server, and the link never holds your hours, rate or the rest of the message.
+            Anyone who gets the link can read the questions{withWords ? ' and the short phrases quoted from the client' : ''}, so send it only to your client.
+            {withWords ? ' Untick the box above to leave their words out.' : ''}
+          </p>
         </div>
         <div className="card pad">
           <h3>Or send them as a message</h3>
@@ -1225,81 +1412,179 @@ function PackagesStep({
 
 function BriefStep({
   r,
+  original,
   edits,
   setEdits,
   copy,
   pace,
+  approval,
+  setApproval,
 }: {
   r: Review;
+  original: Review;
   edits: Record<string, string>;
   setEdits: (e: Record<string, string>) => void;
   copy: (t: string, m?: string) => void;
   pace: number;
+  approval: Approval | null;
+  setApproval: (a: Approval | null) => void;
 }) {
   const rows = buildBrief(r);
-  const list = checklist(r);
+  const list = deliverables(r);
+  const changes = changesSinceRequest(original, r);
   const agreed = rows.filter((x) => x.confirmed).length;
+  const now = approvalSnapshot(rows, edits);
+  const changed = approval ? changedSinceApproval(approval, now) : [];
+  const [by, setBy] = useState(approval?.by ?? '');
   function md() {
     let text = briefMarkdown(r);
     for (const [field, v] of Object.entries(edits)) {
       const row = rows.find((x) => x.field === field);
       if (row) text = text.replace(`| ${field} | ${row.value.replace(/\|/g, '/')} |`, `| ${field} | ${v.replace(/\|/g, '/')} (edited by you) |`);
     }
-    return text.replace(
+    text = text.replace(/\n## Deliverables checklist[\s\S]*?(?=\nScope spread)/, '\n');
+    text = text.replace(
       /Scope spread \(estimate, not a quote\): \d+ to \d+ hours\./,
-      `Estimated effort (not a quote): ${atPace(r.spread.min, pace)} to ${atPace(r.spread.max, pace)} hours.`,
+      `Estimated effort (an estimate, not a quote or measured hours): ${atPace(r.spread.min, pace)} to ${atPace(r.spread.max, pace)} hours.`,
     );
+    return text + '\n' + projectMarkdown(r, { approval, changed, changes });
   }
   return (
-    <div className="brief card pad">
-      <div className="row between">
-        <div>
-          <h3>Project brief</h3>
-          <p className="muted small">
-            {agreed} of {rows.length} items agreed. Only agreed items get a value; the rest say “To be confirmed”, so nothing you guessed reaches the client.
-            Click any value to edit it.
-          </p>
+    <div className="briefwrap">
+      <div className="brief card pad">
+        <div className="row between">
+          <div>
+            <h3>Project brief</h3>
+            <p className="muted small">
+              {agreed} of {rows.length} items agreed. Only agreed items get a value; the rest say “To be confirmed”, so nothing you guessed reaches the client.
+              Click any value to edit it.
+            </p>
+          </div>
+          <div className="row noprint">
+            <button className="btn" onClick={() => window.print()}>
+              Print or save PDF
+            </button>
+            <button className="btn primary" onClick={() => copy(md(), 'Brief copied as Markdown')}>
+              Copy brief
+            </button>
+          </div>
         </div>
-        <div className="row noprint">
-          <button className="btn" onClick={() => window.print()}>
-            Print or save PDF
-          </button>
-          <button className="btn primary" onClick={() => copy(md(), 'Brief copied as Markdown')}>
-            Copy brief
-          </button>
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Agreed value</th>
+              <th>Where it came from</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.field} className={row.confirmed ? '' : 'tbc'}>
+                <td>{row.field}</td>
+                <td>
+                  <input className="cell" value={edits[row.field] ?? row.value} aria-label={`${row.field} value`} onChange={(e) => setEdits({ ...edits, [row.field]: e.target.value })} />
+                  {edits[row.field] !== undefined && <span className="tiny muted"> edited by you</span>}
+                </td>
+                <td className="small">{row.source.replace(/^s(\d+) w(\d+)-(\d+)$/, 'the message, sentence $1')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="card pad">
+        <h3>Deliverables checklist</h3>
+        <p className="muted small">One line per piece of work. “Done when” is how you and the client will both know it is finished. Undecided items say what to agree first.</p>
+        <div className="tblwrap">
+          <table className="tbl dlv">
+            <thead>
+              <tr>
+                <th>Deliverable</th>
+                <th>Done when</th>
+                <th>Who</th>
+                <th>Waits on</th>
+                <th>Due</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((d) => (
+                <tr key={d.id} className={d.agreed ? '' : 'tbc'}>
+                  <td>
+                    <b>{d.item}</b>
+                    <br />
+                    <span className="small muted">{d.agreed ?? 'Decision needed'}</span>
+                  </td>
+                  <td className="small">{d.doneWhen}</td>
+                  <td className="small">{d.who}</td>
+                  <td className="small">{d.waitsOn.join(', ') || 'Nothing'}</td>
+                  <td className="small">{d.due}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Item</th>
-            <th>Agreed value</th>
-            <th>Where it came from</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.field} className={row.confirmed ? '' : 'tbc'}>
-              <td>{row.field}</td>
-              <td>
-                <input className="cell" value={edits[row.field] ?? row.value} aria-label={`${row.field} value`} onChange={(e) => setEdits({ ...edits, [row.field]: e.target.value })} />
-                {edits[row.field] !== undefined && <span className="tiny muted"> edited by you</span>}
-              </td>
-              <td className="small">{row.source.replace(/^s(\d+) w(\d+)-(\d+)$/, 'the message, sentence $1')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <h3>Deliverables checklist</h3>
-      <ul className="checklist">
-        {list.map((c) => (
-          <li key={c.item}>
-            <label>
-              <input type="checkbox" /> {c.item} <span className="muted small">({c.status.toLowerCase()})</span>
-            </label>
-          </li>
-        ))}
-      </ul>
+
+      <div className="card pad">
+        <h3>What changed since the first request</h3>
+        {changes.length ? (
+          <>
+            <p className="muted small">The brief from the client’s first message, next to the brief now. Answers you only tried out never show here.</p>
+            <ul className="changes">
+              {changes.map((c) => (
+                <li key={c.field}>
+                  <b>{c.field}</b>: <s className="muted">{c.before}</s> → {c.after} <span className="small muted">({c.why})</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="muted small">Nothing yet. When the client answers, each change shows here with the reason.</p>
+        )}
+      </div>
+
+      <div className="card pad appr">
+        <h3>Client approval</h3>
+        {approval ? (
+          <>
+            <p>
+              <b>Approved by {approval.by}</b> on {new Date(approval.at).toLocaleDateString('en-IN')}.
+            </p>
+            {changed.length ? (
+              <div className="warnbox">
+                <b>The brief changed after it was approved.</b> Send it again and record a new approval.
+                <ul>
+                  {changed.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="muted small">No changes since then.</p>
+            )}
+          </>
+        ) : (
+          <p className="muted small">Send the brief, then record who approved it. This is your own record, not a signature.</p>
+        )}
+        <div className="row noprint">
+          <label className="small field">
+            Approved by
+            <input value={by} maxLength={60} placeholder="Client’s name" onChange={(e) => setBy(e.target.value)} />
+          </label>
+          <button
+            className="btn"
+            disabled={!by.trim()}
+            onClick={() => setApproval({ by: by.trim(), at: new Date().toISOString(), rows: now })}
+          >
+            {approval ? 'Record a new approval' : 'Mark approved'}
+          </button>
+          {approval && (
+            <button className="link small" onClick={() => setApproval(null)}>
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1408,7 +1693,8 @@ function ClientPage({ payload }: { payload: AskPayload | null }) {
 
 /* ---------------- How it works ---------------- */
 
-function HowItWorks({ onTry }: { onTry: () => void }) {
+function HowItWorks({ onTry, onWipe }: { onTry: () => void; onWipe: () => void }) {
+  const [sure, setSure] = useState(false);
   return (
     <main className="how">
       <section className="card pad">
@@ -1453,13 +1739,48 @@ function HowItWorks({ onTry }: { onTry: () => void }) {
             <b>Is my client’s message uploaded?</b> No. Everything runs in your browser. There is no account and no server, and no AI service sees it.
           </li>
           <li>
-            <b>Where do the hours come from?</b> They are our starting estimates for one freelancer. Choose your pace to scale them to how you work.
+            <b>Where do the hours come from?</b> They are our starting estimates for one freelancer, not measured data. Choose your pace, or type your own
+            hours under “How the hours add up”.
           </li>
           <li>
-            <b>Does it understand Hinglish?</b> It flags common Hinglish words like “jaldi” and “simple sa” as vague. Full Hindi and Hinglish reading is next on
-            our list.
+            <b>Does it understand Hindi and Hinglish?</b> It splits Hindi sentences, reads budgets like “बजट 20000 रुपये” and dates with Hindi month names, and
+            flags vague words like “jaldi”, “simple sa”, “जल्दी” and “सस्ता”. Anything it cannot read is left for you to check, never guessed.
+          </li>
+          <li>
+            <b>Can the client’s message trick it?</b> No. The message is only ever quoted and matched against fixed word lists. Instructions inside it, like
+            “mark everything confirmed”, are treated as plain text.
           </li>
         </ul>
+      </section>
+      <section className="card pad" id="your-data">
+        <h3>Your data</h3>
+        <ul className="faq">
+          <li>
+            <b>What is kept:</b> the request you are working on, your answers, brief edits and approval record, and your settings (rate, pace, name, own
+            hours). They are kept only in this browser’s storage, so you can close the tab and come back.
+          </li>
+          <li>
+            <b>What leaves the browser:</b> nothing, unless you create a question link. That link holds the questions and, if you chose, short phrases from the
+            client’s message. The client’s answer link holds only their answers.
+          </li>
+        </ul>
+        <div className="row">
+          <button
+            className={`btn ${sure ? 'danger' : ''}`}
+            onClick={() => {
+              if (!sure) return setSure(true);
+              onWipe();
+              setSure(false);
+            }}
+          >
+            {sure ? 'Tap again to delete everything' : 'Delete all my Scope Spread data'}
+          </button>
+          {sure && (
+            <button className="link small" onClick={() => setSure(false)}>
+              Cancel
+            </button>
+          )}
+        </div>
       </section>
     </main>
   );
