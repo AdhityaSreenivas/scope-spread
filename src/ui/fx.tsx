@@ -223,3 +223,102 @@ export function HeroDemo() {
     </div>
   );
 }
+
+/* ---------------- v4: Slotwise-style pieces ---------------- */
+
+/** Scroll progress (0..1) of a tall section while its sticky child is pinned. */
+export function useScrollProgress<T extends HTMLElement>() {
+  const ref = useRef<T | null>(null);
+  const [p, setP] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const calc = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const span = Math.max(1, r.height - window.innerHeight);
+      setP(reduce() ? 1 : Math.max(0, Math.min(1, -r.top / span)));
+    };
+    const on = () => {
+      if (!raf) raf = requestAnimationFrame(calc);
+    };
+    calc();
+    window.addEventListener('scroll', on, { passive: true });
+    window.addEventListener('resize', on);
+    return () => {
+      window.removeEventListener('scroll', on);
+      window.removeEventListener('resize', on);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+  return [ref, p] as const;
+}
+
+/** Each character rises on its own, like the Slotwise headline. */
+export function SplitChars({ text, start = 0, className = '' }: { text: string; start?: number; className?: string }) {
+  let i = start;
+  return (
+    <span className={`chars ${className}`} aria-hidden="true">
+      {text.split(' ').map((w, wi) => (
+        <span className="cw" key={wi}>
+          {w.split('').map((ch) => (
+            <span className="ch" key={i} style={{ ['--i' as string]: i++ }}>
+              {ch}
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The hero picture: an isometric board of hour blocks that fills from 4 to 40 and back. */
+export function HourStack() {
+  const [n, setN] = useState(4);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (reduce()) {
+      setN(40);
+      return;
+    }
+    let dir = 1;
+    let hold = 0;
+    const t = window.setInterval(() => {
+      if (paused) return;
+      setN((v) => {
+        if (hold > 0) {
+          hold--;
+          return v;
+        }
+        const next = v + dir * 2;
+        if (next >= 40) {
+          dir = -1;
+          hold = 14;
+          return 40;
+        }
+        if (next <= 4) {
+          dir = 1;
+          hold = 10;
+          return 4;
+        }
+        return next;
+      });
+    }, 110);
+    return () => window.clearInterval(t);
+  }, [paused]);
+  const kinds = (i: number) => (i < 4 ? 'lime' : i % 7 === 3 ? 'teal' : i % 5 === 1 ? 'pink' : i % 3 === 0 ? 'lav' : 'lime');
+  return (
+    <div className="stack-wrap" aria-hidden="true" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
+      <div className="iso">
+        {Array.from({ length: 40 }, (_, i) => (
+          <i key={i} className={`blk ${i < n ? `on ${kinds(i)}` : ''}`} style={{ ['--i' as string]: i }} />
+        ))}
+      </div>
+      <div className={`stack-chip ${n >= 40 ? 'hot' : ''}`}>
+        <span className="mono">{n}</span> hours
+      </div>
+      <span className="scanline" />
+    </div>
+  );
+}

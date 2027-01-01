@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PROJECT_TYPES, detectType, getType } from '../engine/effortTables';
 import { Label, Override, Point, Review, atPace, narrowedBy, packages, review, whatIfSpread } from '../engine/review';
 import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
 import { AnswerPayload, AskPayload, decodeAnswers, decodeAsk, encodeAnswers, encodeAsk } from '../engine/link';
 import { SAMPLES } from '../samples';
-import { Aurora, CountUp, HeroDemo, Marquee, SplitWords, useGlobalFx } from './fx';
+import { Aurora, CountUp, HourStack, SplitChars, useGlobalFx, useScrollProgress } from './fx';
 
 type Step = 'read' | 'ask' | 'packages' | 'brief';
 const STORE_KEY = 'scope-spread:draft:v2';
@@ -194,7 +194,7 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
       <header className="top">
         <button className="brand" onClick={() => setView('work')} aria-label="Scope Spread home">
           <Logo />
-          <span>
+          <span className="wm">
             <strong>Scope Spread</strong>
             <em>Know how big the job is before you quote</em>
           </span>
@@ -303,17 +303,114 @@ function Freelancer({ incoming, clearIncoming }: { incoming: AnswerPayload | nul
 
 function Logo() {
   return (
-    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
-      <rect width="34" height="34" rx="9" fill="#fff" fillOpacity=".12" />
-      <rect x="6" y="15" width="22" height="4" rx="2" fill="#fff" fillOpacity=".35" />
-      <rect x="11" y="15" width="12" height="4" rx="2" fill="#ffb547" />
-      <rect x="10" y="10" width="2" height="14" rx="1" fill="#fff" />
-      <rect x="22" y="10" width="2" height="14" rx="1" fill="#fff" />
+    <svg className="logo" width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+      <rect width="40" height="40" rx="12" fill="#c6ff3a" />
+      <path className="lg-bar" d="M12 20 H28" stroke="#0d0720" strokeWidth="4" strokeLinecap="round" />
+      <circle className="lg-l" cx="11" cy="20" r="5.5" fill="#0d0720" />
+      <circle className="lg-r" cx="29" cy="20" r="5.5" fill="#0d0720" />
+      <circle className="lg-l" cx="11" cy="20" r="2" fill="#c6ff3a" />
+      <circle className="lg-r" cx="29" cy="20" r="2" fill="#ff3d8b" />
     </svg>
   );
 }
 
 /* ---------------- Landing ---------------- */
+
+const STORY_BUBBLES = [
+  { t: 'simple sa design chahiye', x: 4, y: 6, r: -4 },
+  { t: 'budget is flexible 🙂', x: 48, y: 18, r: 3 },
+  { t: 'like Myntra but smaller', x: 10, y: 32, r: 2 },
+  { t: 'jaldi chahiye', x: 56, y: 44, r: -3 },
+  { t: 'people can pay online', x: 6, y: 58, r: -2 },
+  { t: 'thoda modern look', x: 44, y: 72, r: 4 },
+];
+// Clear, vague and not mentioned, as in the kurti store example.
+const STORY_GRID = ['c', 'u', 'u', 'm', 'c', 'u', 'm', 'u', 'm', 'c', 'u', 'm', 'u', 'm', 'c', 'm', 'u', 'm'];
+
+function ChatStory() {
+  const [ref, p] = useScrollProgress<HTMLElement>();
+  const bubblesIn = Math.min(1, p / 0.3);
+  const stamp = p > 0.32;
+  const toGrid = Math.max(0, Math.min(1, (p - 0.5) / 0.25));
+  return (
+    <section className="story" ref={ref} aria-label="What a vague message hides">
+      <div className="story-in">
+        <div className="story-head">
+          <h2 className={toGrid > 0.5 ? 'gone' : ''}>The client’s message</h2>
+          <h2 className={`lime ${toGrid > 0.5 ? '' : 'gone'}`}>What it really says</h2>
+          <p className={`story-sub ${toGrid > 0.9 ? 'show' : ''}`}>
+            <span className="k c" /> clear <span className="k u" /> vague <span className="k m" /> not mentioned
+          </p>
+        </div>
+        <div className="story-stage">
+          {STORY_BUBBLES.map((b, i) => {
+            const show = bubblesIn * STORY_BUBBLES.length > i;
+            return (
+              <span
+                key={b.t}
+                className={`sbub ${show ? 'in' : ''}`}
+                style={{
+                  left: `${b.x}%`,
+                  top: `${b.y}%`,
+                  ['--r' as string]: `${b.r}deg`,
+                  opacity: show ? 1 - toGrid : 0,
+                  transform: `rotate(${b.r}deg) scale(${show ? 1 - toGrid * 0.4 : 0.6}) translateY(${toGrid * -40}px)`,
+                }}
+              >
+                {b.t}
+              </span>
+            );
+          })}
+          <span className={`sstamp ${stamp ? 'in' : ''}`} style={{ opacity: stamp ? 1 - toGrid : 0 }}>
+            Too vague to quote
+          </span>
+          <div className="sgrid" style={{ opacity: toGrid }}>
+            {STORY_GRID.map((k, i) => (
+              <i key={i} className={k} style={{ transform: `scale(${Math.max(0, Math.min(1, toGrid * 2.2 - i * 0.06))})` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function HowTrack() {
+  const [ref, p] = useScrollProgress<HTMLElement>();
+  const cards = [
+    { c: 'lime', n: '1', t: 'See what’s really asked', d: 'Every point is sorted into clear, vague or not mentioned, with the client’s own words as proof.', icon: 'eye' },
+    { c: 'pink', n: '2', t: 'See the hidden work', d: 'Each gap shows the ways it could go and the hours each way takes. The real range, before you commit.', icon: 'glass' },
+    { c: 'teal', n: '3', t: 'Ask, then quote', d: 'Send a question link the client answers with taps, or offer three ready-made packages.', icon: 'tag' },
+  ];
+  const icons: Record<string, React.ReactElement> = {
+    eye: (
+      <svg viewBox="0 0 120 80"><ellipse cx="36" cy="40" rx="26" ry="34" fill="none" stroke="#0d0720" strokeWidth="8" /><ellipse cx="84" cy="40" rx="26" ry="34" fill="none" stroke="#0d0720" strokeWidth="8" /><circle className="pupil" cx="44" cy="44" r="9" fill="#0d0720" /><circle className="pupil" cx="92" cy="44" r="9" fill="#0d0720" /></svg>
+    ),
+    glass: (
+      <svg viewBox="0 0 100 100"><circle cx="42" cy="42" r="26" fill="rgba(255,255,255,.35)" stroke="#0d0720" strokeWidth="8" /><path d="M62 62 L86 86" stroke="#0d0720" strokeWidth="10" strokeLinecap="round" /><path d="M30 46 h8 M42 38 v16 M48 46 h6" stroke="#0d0720" strokeWidth="6" strokeLinecap="round" /></svg>
+    ),
+    tag: (
+      <svg viewBox="0 0 100 100"><path d="M14 50 L50 14 H84 V48 L48 84 Z" fill="rgba(255,255,255,.35)" stroke="#0d0720" strokeWidth="8" strokeLinejoin="round" /><circle cx="68" cy="30" r="7" fill="#0d0720" /><path d="M38 56 l8 8 l16 -18" fill="none" stroke="#0d0720" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    ),
+  };
+  return (
+    <section className="track-sec" ref={ref} aria-labelledby="how-h">
+      <div className="track-in">
+        <h2 id="how-h" className="sw-h dark">How it works</h2>
+        <div className="track" style={{ ['--p' as string]: p }}>
+          {cards.map((c) => (
+            <article key={c.n} className={`tcard ${c.c}`}>
+              <span className="tn">{c.n}</span>
+              <span className="ticon">{icons[c.icon]}</span>
+              <h3>{c.t}</h3>
+              <p>{c.d}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function Landing({
   input,
@@ -328,134 +425,114 @@ function Landing({
   editing: boolean;
   onCancel: () => void;
 }) {
-  return (
-    <main className={`landing${editing ? ' editing' : ''}`}>
-      {!editing && (
-        <section className="hero-wrap">
-          <Aurora />
-          <div className="hero-in">
-            <div className="hero">
-              <span className="kicker reveal">For freelancers who quote on WhatsApp</span>
-              <h1>
-                <SplitWords>
-                  {'“Just a simple website” can be '}
-                  <span className="hl">4 hours</span>
-                  {' of work, or '}
-                  <span className="hl hl2">40.</span>
-                </SplitWords>
-              </h1>
-              <p className="lead reveal">
-                Paste the message a client sent you. Scope Spread shows what they actually asked for, what they left out, how many hours the job could really
-                take, and exactly what to ask before you send a price.
-              </p>
-              <div className="hero-cta reveal">
-                <button className="btn glow big" onClick={() => onCheck(SAMPLES[0].text)}>
-                  Try the kurti store example <span className="arrow">→</span>
-                </button>
-                <a className="btn ghost-light big" href="#paste" onClick={(e) => { e.preventDefault(); document.getElementById('req')?.focus(); }}>
-                  Paste my own message
-                </a>
-              </div>
-              <div className="hero-trust reveal">
-                <span>✓ No sign-in</span>
-                <span>✓ Works on your phone</span>
-                <span>✓ Nothing leaves your browser</span>
-              </div>
-            </div>
-            <HeroDemo />
-          </div>
-          <Marquee
-            items={[
-              { t: 'nothing too fancy', k: 'u' },
-              { t: 'jaldi chahiye', k: 'u' },
-              { t: 'budget is flexible', k: 'u' },
-              { t: 'simple sa design', k: 'u' },
-              { t: 'who adds the products?', k: 'm' },
-              { t: 'next month', k: 'u' },
-              { t: 'pay online', k: 'c' },
-              { t: 'like Myntra', k: 'u' },
-              { t: 'shipping?', k: 'm' },
-              { t: 'thoda modern', k: 'u' },
-              { t: 'how many revisions?', k: 'm' },
-              { t: 'my sister will shoot the photos', k: 'c' },
-            ]}
-          />
-        </section>
-      )}
-      <section className="paste card spot reveal" id="paste">
-        <label htmlFor="req" className="paste-label">
-          {editing ? 'Edit the client’s message' : 'Paste your client’s message'}
-        </label>
-        <textarea
-          id="req"
-          value={input}
-          maxLength={MAX_CHARS}
-          autoFocus={editing}
-          placeholder="For example: “Hi, I need a website for my bakery, something modern. Can it be ready soon? Budget is flexible.”"
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && input.trim()) onCheck();
-          }}
-        />
-        <div className="row between">
-          <div className="row">
-            <button className="btn primary big" onClick={() => onCheck()} disabled={!input.trim()}>
-              Check this message <span className="arrow">→</span>
+  const paste = (
+    <section className="paste card reveal" id="paste">
+      <label htmlFor="req" className="paste-label">
+        {editing ? 'Edit the client’s message' : 'Paste your client’s message'}
+      </label>
+      <textarea
+        id="req"
+        value={input}
+        maxLength={MAX_CHARS}
+        autoFocus={editing}
+        placeholder="For example: “Hi, I need a website for my bakery, something modern. Can it be ready soon? Budget is flexible.”"
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && input.trim()) onCheck();
+        }}
+      />
+      <div className="row between">
+        <div className="row">
+          <button className="btn primary big" onClick={() => onCheck()} disabled={!input.trim()}>
+            Check this message <span className="arrow">→</span>
+          </button>
+          {editing && (
+            <button className="btn ghost" onClick={onCancel}>
+              Cancel
             </button>
-            {editing && (
-              <button className="btn ghost" onClick={onCancel}>
-                Cancel
-              </button>
-            )}
-          </div>
-          <span className="muted small">{input.length.toLocaleString('en-IN')} / 8,000 characters</span>
+          )}
         </div>
-        {!editing && (
-          <>
-            <p className="muted small try">No message handy? Try an example:</p>
-            <div className="samples">
-              {SAMPLES.map((s, i) => (
-                <button key={s.title} className="chip" style={{ ['--i' as string]: i }} onClick={() => onCheck(s.text)}>
-                  {s.title}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        <p className="privacy small">🔒 Private by design: the check runs inside your browser. Nothing is uploaded or saved anywhere else.</p>
-      </section>
+        <span className="muted small mono">{input.length.toLocaleString('en-IN')} / 8,000</span>
+      </div>
       {!editing && (
         <>
-          <section className="three">
-            <div className="card feat spot tilt reveal">
-              <span className="big-n">1</span>
-              <h3>See what’s really asked</h3>
-              <p>
-                Every point in the message is sorted into <b className="tc">clear</b>, <b className="tu">vague</b> or <b className="tm">not mentioned</b>,
-                with the client’s own words as proof.
-              </p>
-              <div className="feat-viz v1"><i className="c" /><i className="u" /><i className="u" /><i className="m" /><i className="c" /><i className="m" /></div>
-            </div>
-            <div className="card feat spot tilt reveal">
-              <span className="big-n">2</span>
-              <h3>See the hidden work</h3>
-              <p>Each gap comes with the ways it could go and the hours each way takes, so you see the real range before you commit to a price.</p>
-              <div className="feat-viz v2"><span /></div>
-            </div>
-            <div className="card feat spot tilt reveal">
-              <span className="big-n">3</span>
-              <h3>Ask, then quote</h3>
-              <p>Send a question link your client answers with taps, or offer three ready-made packages so the client picks the scope.</p>
-              <div className="feat-viz v3"><b>Basic</b><b className="on">Standard</b><b>Complete</b></div>
-            </div>
-          </section>
-          <section className="numbers reveal">
-            <div><strong><CountUp value={6.7} format={(n) => `${n.toFixed(1)}×`} ms={1400} /></strong><span>between the smallest and biggest version of the kurti store example</span></div>
-            <div><strong><CountUp value={84} format={(n) => `−${Math.round(n)} h`} ms={1400} /></strong><span>of guesswork gone in that example once the client answers 3 questions</span></div>
-            <div><strong>1 min</strong><span>for a client to answer your questions with taps, no login</span></div>
-          </section>
+          <p className="muted small try">No message handy? Try an example:</p>
+          <div className="samples">
+            {SAMPLES.map((s, i) => (
+              <button key={s.title} className="chip" style={{ ['--i' as string]: i }} onClick={() => onCheck(s.text)}>
+                {s.title}
+              </button>
+            ))}
+          </div>
         </>
       )}
+      <p className="privacy small">Private by design: the check runs inside your browser. Nothing is uploaded or saved anywhere else.</p>
+    </section>
+  );
+  if (editing) return <main className="landing editing">{paste}</main>;
+  return (
+    <main className="landing">
+      <section className="sw-hero">
+        <div className="sw-hero-in">
+          <h1 className="sw-h1" aria-label="Just a simple website? 4 hours or 40?">
+            <span className="l1"><SplitChars text="“Just a simple website.”" /></span>
+            <span className="l2">
+              <SplitChars text="4 hours" start={24} /> <SplitChars text="or" start={31} />{' '}
+              <span className="ul">
+                <SplitChars text="40?" start={33} />
+              </span>
+            </span>
+          </h1>
+          <HourStack />
+          <div className="sw-hero-foot">
+            <p>Paste the message a client sent you. See what they asked for, what they left out, and how many hours the job could really take, before you send a price.</p>
+            <div className="row">
+              <button className="btn lime big" onClick={() => onCheck(SAMPLES[0].text)}>
+                Try the kurti store example
+              </button>
+              <a
+                className="btn outline big"
+                href="#paste"
+                onClick={(e) => {
+                  e.preventDefault();
+                  const ta = document.getElementById('req');
+                  ta?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  (ta as HTMLTextAreaElement | null)?.focus({ preventScroll: true });
+                }}
+              >
+                <span className="swap" data-t="Paste my own">Paste my own</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <ChatStory />
+
+      <section className="sw-cream">
+        <h2 className="sw-h dark reveal">Your turn.</h2>
+        {paste}
+      </section>
+
+      <HowTrack />
+
+      <section className="sw-yellow">
+        <div className="nums">
+          <div className="reveal"><strong><CountUp value={6.7} format={(n) => `${n.toFixed(1)}×`} ms={1400} /></strong><span>between the smallest and biggest version of the kurti store example</span></div>
+          <div className="reveal"><strong><CountUp value={84} format={(n) => `−${Math.round(n)} h`} ms={1400} /></strong><span>of guesswork gone once the client answers 3 questions</span></div>
+          <div className="reveal"><strong>1 min</strong><span>for a client to answer your questions with taps, no login</span></div>
+        </div>
+      </section>
+
+      <section className="sw-end">
+        <h2 className="sw-h">
+          <SplitChars text="Know the job." /> <br />
+          <span className="lime"><SplitChars text="Then quote it." start={14} /></span>
+        </h2>
+        <button className="btn lime big" onClick={() => onCheck(SAMPLES[0].text)}>
+          Try it now
+        </button>
+      </section>
     </main>
   );
 }
