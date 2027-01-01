@@ -253,7 +253,7 @@ body { background: radial-gradient(1200px 600px at 100% -10%, #ffe9dc 0%, transp
 .app::before { content: ""; position: fixed; top: 0; left: 0; height: 3px; width: 100%; transform-origin: 0 50%; transform: scaleX(var(--scroll, 0)); background: var(--grad); z-index: 50; }
 
 /* header: glass */
-.top { background: rgba(10,14,36,.82); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid rgba(255,255,255,.08); transition: padding .25s; }
+.top { background: rgba(10,14,36,.94); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px); border-bottom: 1px solid rgba(255,255,255,.08); transition: padding .25s; }
 .scrolled .top { padding-top: 8px; padding-bottom: 8px; }
 .brand svg { transition: transform .5s cubic-bezier(.2,.9,.3,1.4); }
 .brand:hover svg { transform: rotate(-12deg) scale(1.08); }
@@ -381,7 +381,7 @@ textarea:focus { border-color: var(--vio); box-shadow: 0 0 0 5px rgba(139,92,255
 .work { gap: 18px; padding-top: 26px; }
 .summary { background: var(--night); color: #fff; border: 0; position: relative; isolation: isolate; animation: slideIn .6s cubic-bezier(.2,.8,.2,1); }
 @keyframes slideIn { from { opacity: 0; transform: translateY(14px); } }
-.sum-glow { position: absolute; inset: 0; z-index: -1; background: radial-gradient(500px 260px at 15% 0%, rgba(255,122,24,.35), transparent 70%), radial-gradient(500px 300px at 90% 110%, rgba(139,92,255,.45), transparent 70%); animation: glowmove 10s ease-in-out infinite alternate; }
+.sum-glow { position: absolute; inset: 0; z-index: -1; background: radial-gradient(500px 260px at 15% 0%, rgba(255,122,24,.22), transparent 70%), radial-gradient(500px 300px at 90% 110%, rgba(139,92,255,.3), transparent 70%); animation: glowmove 10s ease-in-out infinite alternate; }
 @keyframes glowmove { to { background-position: 40px 20px, -40px -20px; filter: hue-rotate(-12deg); } }
 .summary .eyebrow { color: #a9add0; }
 .summary .range { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-variant-numeric: tabular-nums; }

@@ -112,7 +112,7 @@ export function CountUp({ value, format = (n: number) => String(Math.round(n)), 
     const a = from.current;
     let raf = 0;
     const tick = (t: number) => {
-      const k = Math.min(1, (t - start) / ms);
+      const k = Math.max(0, Math.min(1, (t - start) / ms));
       const e = 1 - Math.pow(1 - k, 3);
       setShown(a + (value - a) * e);
       if (k < 1) raf = requestAnimationFrame(tick);
