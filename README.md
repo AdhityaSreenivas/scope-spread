@@ -1,57 +1,65 @@
 # Scope Spread
 
-Paste one vague client request. Scope Spread marks each point **Confirmed**, **Unclear** or **Missing** with the exact phrase behind it, shows the possible readings of every gap and how many hours apart they are, builds a brief only from confirmed facts, and gives you a short list of multiple-choice questions for the client, the costliest gap first.
+**“Just a simple website” can be 4 hours of work, or 40.** Scope Spread tells a freelancer which one it is before they send a price.
 
-Built by team OnePeace for the CodeAtScale 2026 hackathon (HackWithPune), final round, for the BriefReady problem statement.
+Paste the message a client sent you. Scope Spread:
 
-## Try it
+1. **Shows what they actually asked for.** Every point is sorted into *clear*, *vague* or *not mentioned*, with the client's own words highlighted as proof.
+2. **Shows the hidden work.** Each vague or missing point lists the ways it could go and the hours each way takes, and adds them up into one honest range: “This job could take 23–154 hours”, with the same range in rupees at your rate.
+3. **Helps you close the gap.** Tap a likely answer to see how the range would change. Then ask the client, with a question link they answer by tapping, or quote three ready-made packages so the client picks the scope.
+4. **Writes a brief from confirmed facts only.** Nothing guessed reaches the client.
 
-1. Open the live app and tap a sample, or paste a request.
-2. Check the project type (it is detected; change it if wrong).
-3. Read the review: every point shows its pointer (for example `s2 w8-12` = sentence 2, words 8 to 12) and its quote.
-4. Open an Unclear or Missing point to see its readings and hours. Use **Client told me** to settle it with a note.
-5. Copy the brief (Markdown) and the questions (plain text).
+Live: https://scope-spread.vercel.app · Built by team OnePeace for CodeAtScale 2026 (HackWithPune), final round, BriefReady problem statement.
+
+## Try it in 60 seconds
+
+1. Open the app and tap **Kurti store on Instagram**. The range reads **23–154 hours** (6.7× apart), and **41 hours** hang on one question: ready store builder or built from scratch.
+2. Under *Ready store builder or custom build*, tap **A ready store builder**. The dark bar shows the range if the client agrees: **23–117 hours**. This is only a try; nothing is confirmed.
+3. Go to **Ask the client**. Seven questions, the costliest first, each showing how many hours it settles. Press **Create question link** and open it: that is what your client sees. They tap answers and send back a link.
+4. Open the answers link. Scope Spread fills in what the client chose and marks it “the client answered your link”.
+5. Go to **Quote 3 packages**: Basic, Standard and Complete, each priced at your rate, ready to copy to WhatsApp.
+6. Go to **Brief to share**: only confirmed points get a value; everything else says “To be confirmed”. Print it or copy it.
+
+## What makes it different
+
+- **Try-an-answer range.** Tap a possible answer and watch the range change before you ask anything. Freelancers see which question is worth asking.
+- **Client answer link.** The client gets a small page of tap-to-answer questions, no login, no app. Their answers come back as a link and fill themselves in. The link carries only question ids and the client's own words, so it stays short.
+- **Three packages.** Quote “Basic / Standard / Complete” built from the real options, so the client chooses the scope instead of arguing about the price.
+- **Your rate and your pace.** Hours turn into rupees at your hourly rate, adjusted for how fast you work. Both stay in your browser.
+- **Hinglish aware.** Vague words like *jaldi*, *simple sa*, *thoda*, *sasta* are caught, not just English ones.
+- **Proof, not guesses.** Every highlighted phrase is an exact slice of what the client wrote.
 
 ## How it works
 
 ```
-request ─► A Segment ─► B Read (rules) ─► C Resolve ─► D Gaps ─► E Spread + rank ─► Brief template
-           Intl.Segmenter  effort-table      quote cut by    untouched rows   low/high hours,     reads Confirmed
-           sentences,      patterns return   pointer from    = Missing        questions ordered   points only
-           words, offsets  pointers only     the original                     by hours removed
+message ─► split into sentences ─► match against the effort table ─► vague-word check ─► range + questions ─► brief
+                                   (online store, website, app)       (English + Hinglish)   costliest first      confirmed only
 ```
 
-- **Pointer quotes.** Rules return a pointer (sentence, first word, last word). Code cuts the quote from the original text, so a quote is always an exact slice of what the client wrote. Bad pointers are dropped.
-- **Effort table.** For each project type (online store, website, mobile app) a table lists the decisions that change effort, each with readings and hour ranges (`src/engine/effortTables.ts`). A row the request does not touch is Missing, so the same request always gives the same gaps.
-- **Vague words.** A reviewed list (`src/engine/vague.ts`) catches words like "nothing too fancy", "flexible", "next month". A quote containing one stays Unclear.
-- **Scope spread.** Setup hours plus every row's low and high reading. The review screen shows the table that adds up to the total.
-- **Questions.** Ordered by hours removed (highest reading minus lowest). Budget and launch date are always in the first five.
-- **Brief.** Filled only from Confirmed points and "client told me" notes. Everything else reads "To be confirmed".
+- **Effort tables** (`src/engine/effortTables.ts`): for each project type, the decisions that change effort, each with possible answers and hour ranges. A decision the message never touches is *not mentioned*, so the same message always gives the same result.
+- **Vague words** (`src/engine/vague.ts`): a reviewed list. A phrase containing one stays vague until the client confirms.
+- **Range**: setup hours plus each decision's smallest and biggest answer, scaled by your pace.
+- **Questions**: ordered by how many hours the answer removes.
+- **Links** (`src/engine/link.ts`): base64url JSON in the page address (after `#`), so nothing is sent to a server. Bad links are rejected.
 
-Hour ranges are the team's own starting estimates for one freelancer, not measured data.
-
-## Named improvements
-
-1. **Client answer link**: not built yet. Questions copy as lettered options the client can answer in chat ("1A, 2B").
-2. **Hindi and Hinglish requests**: not built yet.
-3. **Personal effort table and rupee range**: first part shipped. Enter your hourly rate and the spread also shows in rupees; the rate stays in this browser. Editing the hours per row is not built yet.
+Hour ranges are the team's starting estimates for one freelancer, not measured data. Set your own pace and rate.
 
 ## Privacy
 
-Everything runs in the browser. The request is never sent to a server. The draft is kept in this browser's local storage until you press Clear.
+Everything runs in the browser. No account, no server, no AI service. The draft stays in this browser's local storage until you start a new request.
 
 ## Run locally
 
 ```bash
 npm install
 npm run dev      # local app
-npm test         # engine tests (Vitest)
+npm test         # 27 engine tests (Vitest)
 npm run build    # type-check and production build
 ```
 
 ## Stack
 
-React 19, Vite, TypeScript, Vitest. Static site on Vercel. No database, no login, no external API.
+React 19, Vite, TypeScript, Vitest. Static site on Vercel.
 
 ## Disclosure
 
