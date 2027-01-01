@@ -252,7 +252,9 @@ export function packages(r: Review): Package[] {
         continue;
       }
       const sorted = [...p.dimension.readings].sort((a, b) => a.max - b.max || a.min - b.min);
-      const pick = tier === 0 ? sorted[0] : tier === 2 ? sorted[sorted.length - 1] : sorted[Math.floor((sorted.length - 1) / 2)];
+      // Standard: the middle answer; with two answers, the fuller one when it is a small job (12 h or less).
+      const middle = sorted.length >= 3 ? sorted[Math.floor((sorted.length - 1) / 2)] : sorted[sorted.length - 1].max <= 12 ? sorted[sorted.length - 1] : sorted[0];
+      const pick = tier === 0 ? sorted[0] : tier === 2 ? sorted[sorted.length - 1] : middle;
       items.push({ label: p.dimension.briefField, choice: pick.label, fixed: false });
       min += pick.min;
       max += pick.max;

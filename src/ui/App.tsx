@@ -462,7 +462,7 @@ function Summary({
                 type="number"
                 inputMode="numeric"
                 min={1}
-                placeholder="500"
+                placeholder="e.g. 500"
                 value={prefs.rate}
                 onChange={(e) => setPrefs({ ...prefs, rate: e.target.value.replace(/[^0-9]/g, '').slice(0, 6) })}
                 aria-label="Your hourly rate in rupees"
@@ -524,6 +524,15 @@ function Summary({
             </span>
           </button>
         )}
+      </div>
+      <div className="pill-float" aria-hidden="true">
+        <span>Range</span> <b>{min}–{max} h</b>
+        {w.count > 0 && (
+          <>
+            <span className="sep" /> <span>if they pick your tries</span> <b className="wf">{wMin}–{wMax} h</b>
+          </>
+        )}
+        {rate > 0 && <span className="rs">{inr((w.count > 0 ? wMin : min) * rate)}–{inr((w.count > 0 ? wMax : max) * rate)}</span>}
       </div>
     </section>
   );
@@ -979,7 +988,7 @@ function PackagesStep({
             <input
               type="number"
               inputMode="numeric"
-              placeholder="500"
+              placeholder="e.g. 500"
               value={prefs.rate}
               onChange={(e) => setPrefs({ ...prefs, rate: e.target.value.replace(/[^0-9]/g, '').slice(0, 6) })}
             />
