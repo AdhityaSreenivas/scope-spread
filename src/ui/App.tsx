@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { PROJECT_TYPES, detectType, getType } from '../engine/effortTables';
 import { Label, Override, Point, Review, atPace, narrowedBy, packages, review, whatIfSpread } from '../engine/review';
 import { briefMarkdown, buildBrief, checklist, questionsText } from '../engine/brief';
@@ -678,6 +679,7 @@ function Summary({
           </button>
         )}
       </div>
+      {createPortal(
       <div className={`pill-float${away ? ' show' : ''}`} aria-hidden="true">
         <span>Range</span> <b>{min}–{max} h</b>
         {w.count > 0 && (
@@ -686,7 +688,8 @@ function Summary({
           </>
         )}
         {rate > 0 && <span className="rs">{inr((w.count > 0 ? wMin : min) * rate)}–{inr((w.count > 0 ? wMax : max) * rate)}</span>}
-      </div>
+      </div>,
+      document.body)}
     </section>
   );
 }
