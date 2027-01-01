@@ -490,3 +490,6 @@ footer { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sum-glow { animation: none; } }
 .spot > .ribbon { position: absolute; z-index: 2; }
 .spot > .sum-glow, .spot > .aurora { position: absolute; }
+
+.topnav button { white-space: nowrap; }
+@media (max-width: 560px) { .topnav button { padding: 7px 11px; font-size: 13px; } .top .brand em { display: none; } }
